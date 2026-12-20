@@ -39,6 +39,7 @@ export default function ChatInput({
           <textarea
             ref={ref}
             rows={1}
+            maxLength={2000}
             value={value}
             disabled={disabled}
             onChange={(e) => setValue(e.target.value)}

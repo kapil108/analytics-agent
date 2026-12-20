@@ -62,8 +62,15 @@ async def lifespan(app: FastAPI):
              settings.api_host, settings.api_port)
     log.info("Analytics DB %s, app DB %s, data source %s",
              settings.duckdb_file, settings.appdb_file, settings.data_source)
-    if settings.jwt_secret == "change-me":
-        log.warning("JWT_SECRET is still the default value; set it in backend/.env")
+    insecure = [name for name, bad in (
+        ("JWT_SECRET", settings.jwt_secret == "change-me"),
+        ("BOOTSTRAP_ADMIN_PASSWORD", settings.bootstrap_admin_password == "admin123"),
+    ) if bad]
+    if insecure and settings.app_env.lower() in {"production", "prod"}:
+        raise RuntimeError(f"Refusing to start in production with default {', '.join(insecure)}; "
+                           "set them in backend/.env")
+    for name in insecure:
+        log.warning("%s is still the default value; set it in backend/.env", name)
 
     migrate.migrate_app_state()
     security.bootstrap_admin()

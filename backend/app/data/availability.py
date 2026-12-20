@@ -7,7 +7,6 @@ returning a number that looks authoritative but is not.
 from __future__ import annotations
 
 import datetime as dt
-import json
 from dataclasses import dataclass, field
 
 from ..core import appdb, database
@@ -126,16 +125,6 @@ def last_error() -> str | None:
 
 def source_name() -> str | None:
     return appdb.get_meta(META_SOURCE)
-
-
-def loaded_row_counts() -> dict[str, int]:
-    raw = appdb.get_meta(META_ROW_COUNTS)
-    if not raw:
-        return {}
-    try:
-        return json.loads(raw)
-    except ValueError:
-        return {}
 
 
 def refresh_due(now: dt.datetime | None = None) -> bool:

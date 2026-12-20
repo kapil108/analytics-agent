@@ -19,10 +19,12 @@ from typing import Callable
 
 from . import series
 from ..core.config import settings
+from ..core.database import scalar
 from ..data.reference_date import (dod_dates, month_offset, month_starts, next_month,
                                    reference_date)
 from ..data.schema import (CLASSWISE_TOKENS, CURRENT_AY, LAST_AY, STREAMS, TABLE_CURRENT,
-                           TABLE_LAST, TABLE_REREG, TABLE_WALKINS)
+                           TABLE_LAST, TABLE_MONTHLY_TARGETS, TABLE_REREG,
+                           TABLE_WALKINS)
 from .filters import (ADMITTED, ARPU_CHECKED, FINANCED, FRESH_SCHEME,
                       FRESH_SCHEME_SUFFIX, NOT_FREE, PAID_OVER_3499, REGISTERED,
                       ClassFilter, Scope, resolve_classes, resolve_scope)
@@ -214,12 +216,19 @@ def monthly_registrations(center: str | None = None, region: str | None = None,
 
     comparable = months_back == 0 and not selected.requested
     target = target_lookup("monthly_target", scope) if comparable else None
+    notes = []
+    set_for = _monthly_target_month()
+    if target is not None and set_for and set_for != start.strftime("%B"):
+        # The sheet still holds last month's target; scoring against it would mislead.
+        notes.append(f"BH INPUT's target is for {set_for}, so {start:%B} has no target yet")
+        target = None
     achieved = pct(value, target)
     pending = max(target - value, 0) if target is not None else None     # E2 = MAX(C2-D2,0)
     # F2 = ROUND((C2-D2) / (EOMONTH(TODAY(),0)+1-TODAY()), 0). The sheet's TODAY() is
     # the day after the reference date, so the days left count from there.
     days_left = (end - (ref + dt.timedelta(days=1))).days if months_back == 0 else 0
-    drr = (_round_half_up((target - value) / days_left)
+    # Clamped at 0: past the target, "needed per day" is zero, not negative.
+    drr = (max(_round_half_up((target - value) / days_left), 0)
            if target is not None and days_left > 0 else None)
 
     label = _scope_label(scope, selected)
@@ -229,8 +238,11 @@ def monthly_registrations(center: str | None = None, region: str | None = None,
         summary += (f" against a monthly target of {fmt_int(target)} "
                     f"({fmt_pct(achieved)} achieved, {fmt_int(pending)} still needed")
         if drr is not None and days_left > 0:
-            summary += f", {fmt_int(max(drr, 0))} a day over the {days_left} days left"
+            days = "day" if days_left == 1 else "days"
+            summary += f", {fmt_int(drr)} a day over the {days_left} {days} left"
         summary += ")"
+    elif notes:
+        summary += f" ({notes[0]})"
     return ToolResult(
         metric=metric,
         summary=summary + ".",
@@ -239,9 +251,20 @@ def monthly_registrations(center: str | None = None, region: str | None = None,
                 "month": month_name, "scope": label},
         provenance=provenance(metric, [TABLE_CURRENT], clauses, scope, row_count=value,
                               ref=ref,
-                              notes=[f"month window {start} to {end}",
+                              notes=[f"month window {start} to {end}", *notes,
                                      *_class_note(selected)]),
     )
+
+
+def _monthly_target_month() -> str | None:
+    """Which month BH INPUT's target column is for, when the load recorded it."""
+    from ..core.database import table_columns
+    from ..data import availability
+    if (not availability.is_available(TABLE_MONTHLY_TARGETS)
+            or "target_month" not in table_columns(TABLE_MONTHLY_TARGETS)):
+        return None
+    value = scalar(f"SELECT MAX(target_month) FROM {TABLE_MONTHLY_TARGETS}")
+    return str(value) if value else None
 
 
 def _round_half_up(x: float) -> int:

@@ -18,7 +18,9 @@ class HistoryMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    message: str
+    # A business question fits in a few lines; a megabyte would go to the model and
+    # the logs unchecked.
+    message: str = Field(min_length=1, max_length=2000)
     conversationId: str | None = None
     history: list[HistoryMessage] = Field(default_factory=list)
 

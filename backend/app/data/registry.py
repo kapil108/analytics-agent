@@ -111,11 +111,6 @@ def centers_in_region(region: str) -> list[str]:
     return [c for c, r in _distinct_centers() if r == region]
 
 
-def centers_in_city(city: str) -> list[str]:
-    needle = city.strip().lower()
-    return [c for c, _ in _distinct_centers() if city_of(c).lower() == needle]
-
-
 def all_cities() -> list[str]:
     """Distinct city names, for prompts and for the explorer's vocabulary."""
     return sorted({city_of(c) for c, _ in _distinct_centers()})

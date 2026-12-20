@@ -25,11 +25,6 @@ def reference_date() -> dt.date:
     return value if isinstance(value, dt.date) else dt.date.fromisoformat(str(value))
 
 
-def updated_on(ref: dt.date | None = None) -> dt.date:
-    """The sheet's 'Updated On' date: one day after the last admission (cell B1)."""
-    return (ref or reference_date()) + dt.timedelta(days=1)
-
-
 def month_bounds(ref: dt.date) -> tuple[dt.date, dt.date]:
     """First day of ref's month and first day of the next (mirrors the EOMONTH pair)."""
     first = ref.replace(day=1)

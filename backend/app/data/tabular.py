@@ -13,6 +13,7 @@ day's data stays queryable until the new copy is complete.
 """
 from __future__ import annotations
 
+import calendar
 import csv
 import datetime as dt
 import logging
@@ -23,7 +24,8 @@ from typing import Any, Iterable, Sequence
 
 from ..core import database
 from .schema import (BOOLEAN, DATE, DOUBLE, IDENTIFIER, INTEGER, REGIONS_CENTERS,
-                     REQUIRED_COLUMNS, STOP_AT_BLANK, UNMAPPED_REGION, canonical_column,
+                     REQUIRED_COLUMNS, STOP_AT_BLANK, TABLE_MONTHLY_TARGETS,
+                     UNMAPPED_REGION, canonical_column,
                      column_type, normalize_header)
 
 log = logging.getLogger(__name__)
@@ -184,6 +186,20 @@ def _write_csv(path: str, columns: Sequence[str], indices: Sequence[int], width:
     return total
 
 
+def _target_month(table: str, header: Sequence[object], names: Sequence[str]) -> str | None:
+    """The month a "<Month> Targets" column is for, e.g. "December".
+
+    BH INPUT carries one month's target and its header names the month. Dropping that
+    let a new month be scored against last month's target until the tab was updated.
+    """
+    if table != TABLE_MONTHLY_TARGETS or "monthly_target" not in names:
+        return None
+    word = str(header[names.index("monthly_target")]).strip().split()[0].lower()
+    months = {m.lower(): m for m in calendar.month_name if m}
+    months.update({m.lower(): full for m, full in zip(calendar.month_abbr, calendar.month_name) if m})
+    return months.get(word)
+
+
 def load_table(table: str, header: Sequence[object], windows: Iterable[RowWindow]) -> int:
     """Load one table and swap it into place. Returns the row count loaded."""
     names = resolve_columns(table, header)
@@ -218,6 +234,9 @@ def load_table(table: str, header: Sequence[object], windows: Iterable[RowWindow
             "all_varchar=true, header=true, delim=',', quote='\"', escape='\"')")
 
         select = ", ".join(f'{_cast_expr(table, c)} AS "{c}"' for c in columns)
+        target_month = _target_month(table, header, names)
+        if target_month:
+            select += f', {_sql_literal(target_month)} AS "target_month"'
         if derive_region:
             select = f'{_region_expr()} AS "region", {select}'
         database.write(f'CREATE TABLE "{staging}" AS SELECT {select} FROM "{raw}"')

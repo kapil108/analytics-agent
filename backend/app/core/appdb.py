@@ -106,17 +106,6 @@ def _add_missing_columns(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
 
 
-def reset() -> None:
-    """Drop cached connections so a new appdb_path takes effect (used by tests)."""
-    global _initialised
-    with _init_lock:
-        _initialised = False
-    conn = getattr(_local, "conn", None)
-    if conn is not None:
-        conn.close()
-        _local.conn = None
-
-
 def execute(sql: str, params: Sequence[Any] | None = None) -> None:
     conn = get_conn()
     with conn:
@@ -149,6 +138,3 @@ def set_meta(key: str, value: str) -> None:
         [key, value],
     )
 
-
-def all_meta() -> dict[str, str]:
-    return {k: v for k, v in query("SELECT key, value FROM meta")}

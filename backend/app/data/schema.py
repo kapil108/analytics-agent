@@ -315,16 +315,11 @@ PAYMENT_MILESTONES = ["Less than Token", "Token Only", "Paid btw Token & 1st EMI
                       "1st EMI Paid", "2nd EMI Paid", "3rd EMI Paid", "4th EMI Paid",
                       "Total Paid"]
 
-EP_STATUSES = ["", "ENACH", "LOAN", "FlexiPay_Completed", "FlexiPay_Cancelled",
-               "READY_FOR_DISBURSAL", "Loan_Cancelled"]
-
 ELIGIBILITY_STATUSES = ["Eligible", "Not Eligible: Fee Pending",
                         "Not Eligible: Both Fee & Form Incomplete",
                         "Not Eligible:       Incomplete Form"]
 
 FORM_STATUSES = ["Completed", "Stage 0", "Stage 1", "Stage 2", "Admission Cancelled"]
-
-ENROLLMENT_STATUSES = ["Admission", "Registration Only", "Less than Registration"]
 
 _NON_WORD = re.compile(r"[^a-z0-9]+")
 
@@ -348,11 +343,3 @@ def column_type(table: str, column: str) -> str:
     return TABLE_COLUMN_TYPES.get(table, {}).get(column, VARCHAR)
 
 
-def region_for(center: str | None) -> str:
-    """Region of a center, matched case-insensitively ("pondicherry Vidyapeeth")."""
-    if not center:
-        return UNMAPPED_REGION
-    return _CENTER_REGION.get(center.strip().lower(), UNMAPPED_REGION)
-
-
-_CENTER_REGION = {c.lower(): r for r, cs in REGIONS_CENTERS.items() for c in cs}

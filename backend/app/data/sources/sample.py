@@ -18,7 +18,7 @@ from typing import Any
 
 from ...core.config import settings
 from ..schema import (CLASSES, ELIGIBILITY_STATUSES, FORM_STATUSES, PAYMENT_MILESTONES,
-                      REGIONS_CENTERS, STREAMS, TABLE_CURRENT, TABLE_LAST,
+                      REGIONS_CENTERS, TABLE_CURRENT, TABLE_LAST,
                       TABLE_MONTHLY_TARGETS, TABLE_REREG, TABLE_TARGETS, TABLE_WALKINS)
 from .base import SheetSource, TableRead
 

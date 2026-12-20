@@ -234,3 +234,19 @@ def test_whole_organisation_phrasing_selects_all_centers(phrase):
     result = admissions.fresh_registrations(center=phrase)
     assert result.ok, result.clarification
     assert result.values["value"] == admissions.fresh_registrations().values["value"]
+
+
+def test_a_target_set_for_another_month_is_not_used(monkeypatch):
+    """BH INPUT says "December Targets"; in January that must not score January."""
+    import datetime as dt
+    monkeypatch.setattr(admissions, "_monthly_target_month", lambda: "December")
+    monkeypatch.setattr(admissions, "reference_date", lambda: dt.date(2027, 1, 5))
+    result = admissions.monthly_registrations()
+    assert result.ok and result.values["target"] is None
+    assert "December" in result.summary
+
+
+def test_drr_is_never_negative_past_the_target(monkeypatch):
+    monkeypatch.setattr(admissions, "target_lookup", lambda column, scope: 1.0)
+    result = admissions.monthly_registrations()
+    assert result.values["daily_run_rate"] is None or result.values["daily_run_rate"] >= 0

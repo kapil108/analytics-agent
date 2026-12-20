@@ -5,7 +5,7 @@ import datetime as dt
 
 from ...analytics import admissions
 from ...analytics.result import ToolResult
-from .registry import (AdmissionsClasswiseParams, AdmissionsCompareParams,
+from .registry import (AdmissionsClasswiseParams,
                        AdmissionsDailyParams, AdmissionsFilterParams,
                        AdmissionsMonthlyParams, AdmissionsScopeParams,
                        AdmissionsTrendParams, ConversionTrendParams, WalkinParams, tool)

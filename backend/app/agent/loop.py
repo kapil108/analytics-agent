@@ -38,7 +38,6 @@ class LoopOutcome:
     text: str
     results: list[ToolResult] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
-    iterations: int = 0
     tool_calls: list[str] = field(default_factory=list)
     # The text was assembled from tool summaries because the model was unreachable.
     degraded: bool = False
@@ -89,7 +88,6 @@ async def run_loop(message: str, skill: Skill, history: list[dict] | None = None
     log.debug("Skill %s offering %s tools", skill.skill_id, len(schemas))
 
     for iteration in range(1, max_iterations + 1):
-        outcome.iterations = iteration
         started = time.perf_counter()
         try:
             choice = await llm.complete(

@@ -61,21 +61,6 @@ def get_conn() -> duckdb.DuckDBPyConnection:
     return _conn
 
 
-def reset() -> None:
-    """Close cached connections so a new duckdb_path takes effect (used by tests)."""
-    global _conn, _ro_conn, _ro_generation, _generation
-    with _lock:
-        if _conn is not None:
-            _conn.close()
-            _conn = None
-    with _ro_lock:
-        if _ro_conn is not None:
-            _ro_conn.close()
-            _ro_conn = None
-        _ro_generation = -1
-    _generation = 0
-
-
 def bump_generation() -> None:
     """Mark the analytics data as changed, invalidating the read-only snapshot."""
     global _generation
@@ -88,14 +73,6 @@ def execute(sql: str, params: Sequence[Any] | None = None) -> list[tuple]:
     conn = get_conn()
     with _lock:
         return conn.execute(sql, list(params or [])).fetchall()
-
-
-def execute_dicts(sql: str, params: Sequence[Any] | None = None) -> tuple[list[str], list[dict]]:
-    conn = get_conn()
-    with _lock:
-        cur = conn.execute(sql, list(params or []))
-        cols = [d[0] for d in cur.description] if cur.description else []
-        return cols, [dict(zip(cols, row)) for row in cur.fetchall()]
 
 
 def write(sql: str, params: Sequence[Any] | None = None) -> None:

@@ -266,10 +266,6 @@ class RegionLimitParams(RegionParams):
     limit: int = Field(15, ge=1, le=53, description="How many centers to return.")
 
 
-class LimitParams(Params):
-    limit: int = Field(10, ge=1, le=53, description="How many rows to return.")
-
-
 class TableParams(Params):
     table: str = Field(
         ..., description="One of: current_year, last_year, targets, monthly_targets, "

@@ -102,6 +102,20 @@ def region_rollup(metric_name: str = "registrations") -> ToolResult:
     )
 
 
+def _region_centers(metric: str, region: str | None
+                    ) -> tuple[list[str], str, str | None, ToolResult | None]:
+    """Centers in `region` (all when None), its label, its name, or a clarification."""
+    if not region:
+        return registry.all_centers(), "all centers", None, None
+    from .filters import resolve_scope
+    scope = resolve_scope(region=region)
+    if not scope.ok:
+        return [], "", None, ToolResult.needs_clarification(
+            metric, scope.clarification or "", scope.candidates)
+    centers = registry.centers_in_region(scope.region) if scope.region else []
+    return centers, scope.describe(), scope.region, None
+
+
 def center_rollup(metric_name: str = "registrations",
                   region: str | None = None) -> ToolResult:
     """One row per center, highest first, with a subtotal."""
@@ -117,19 +131,9 @@ def center_rollup(metric_name: str = "registrations",
                     f"{', '.join(METRIC_NAMES)}")
     fn, mode, label = entry
 
-    if region:
-        from .filters import resolve_scope
-        scope = resolve_scope(region=region)
-        if not scope.ok:
-            return ToolResult.needs_clarification(
-                metric, scope.clarification or "", scope.candidates)
-        centers = registry.centers_in_region(scope.region) if scope.region else []
-        scope_label = scope.describe()
-        region_name = scope.region
-    else:
-        centers = registry.all_centers()
-        scope_label = "all centers"
-        region_name = None
+    centers, scope_label, _, unclear = _region_centers(metric, region)
+    if unclear:
+        return unclear
 
     rows: list[list[object]] = []
     total = 0.0
@@ -204,19 +208,9 @@ def target_scoreboard(region: str | None = None) -> ToolResult:
     if blocked:
         return blocked
 
-    if region:
-        from .filters import resolve_scope
-        scope = resolve_scope(region=region)
-        if not scope.ok:
-            return ToolResult.needs_clarification(
-                metric, scope.clarification or "", scope.candidates)
-        centers = registry.centers_in_region(scope.region) if scope.region else []
-        scope_label = scope.describe()
-        region_name = scope.region
-    else:
-        centers = registry.all_centers()
-        scope_label = "all centers"
-        region_name = None
+    centers, scope_label, region_name, unclear = _region_centers(metric, region)
+    if unclear:
+        return unclear
 
     rows: list[list[object]] = []
     sums = [0.0] * 8
