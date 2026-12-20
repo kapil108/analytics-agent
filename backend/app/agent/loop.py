@@ -83,7 +83,8 @@ async def run_loop(message: str, skill: Skill, history: list[dict] | None = None
         try:
             choice = await llm.complete(
                 messages, tools=schemas if schemas else None,
-                purpose=f"{skill.skill_id} turn (iteration {iteration})")
+                purpose=f"{skill.skill_id} turn (iteration {iteration})",
+                think=llm.thinking_skill(skill.skill_id))
         except llm.LlmUnavailable as e:
             # Results already gathered are real numbers and must not be thrown away
             # because the model went down before it could word them.
@@ -148,7 +149,8 @@ async def run_loop(message: str, skill: Skill, history: list[dict] | None = None
                     "tool results above. If they are not enough, say what is missing."),
     })
     try:
-        choice = await llm.complete(messages, purpose="final answer")
+        choice = await llm.complete(messages, purpose="final answer",
+                                    think=llm.thinking_skill(skill.skill_id))
         outcome.text = (choice.content or "").strip()
     except llm.LlmUnavailable as e:
         log.warning("Model unavailable for the final answer (%s)", e)

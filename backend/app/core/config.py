@@ -97,6 +97,13 @@ class Settings(BaseSettings):
     llm_temperature: float | None = None
     # Disable for providers that reject or ignore response_format (e.g. Scaleway).
     llm_json_mode: bool = True
+    # Reasoning models (Nemotron, Qwen 3+) think before every reply by default, which
+    # made each chat turn 20-45s. Sends chat_template_kwargs.enable_thinking=false;
+    # leave off for providers that reject unknown request fields.
+    llm_disable_thinking: bool = False
+    # Skills that keep thinking on even then: writing SQL is where it earns its time
+    # (without it the model mixed up registrations and admissions). Comma-separated.
+    llm_thinking_skills: str = "data-explorer"
     # Free tiers return 429s and 5xx often enough that one attempt is not a fair test
     # of whether the model can answer.
     llm_max_retries: int = 3

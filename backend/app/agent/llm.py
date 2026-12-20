@@ -240,7 +240,8 @@ def _message_of(response: Any):
 async def complete(messages: list[dict[str, Any]], *,
                    tools: list[dict] | None = None,
                    json_mode: bool = False,
-                   purpose: str = "completion") -> Any:
+                   purpose: str = "completion",
+                   think: bool = False) -> Any:
     """Return the assistant message, trying every model in the chain.
 
     Raises LlmUnavailable when the whole chain is exhausted, so no caller can mistake
@@ -259,7 +260,7 @@ async def complete(messages: list[dict[str, Any]], *,
             try:
                 response = await client.chat.completions.create(
                     model=model, messages=messages,
-                    **_options(tools=tools, json_mode=json_mode))
+                    **_options(tools=tools, json_mode=json_mode, think=think))
                 message = _message_of(response)
                 if model_index:
                     log.warning("%s answered by fallback model %s", purpose, model)
@@ -295,7 +296,13 @@ async def complete(messages: list[dict[str, Any]], *,
         f"{_brief(last) if last else 'no attempt was made'}") from last
 
 
-def _options(*, tools: list[dict] | None, json_mode: bool) -> dict[str, Any]:
+def thinking_skill(skill_id: str) -> bool:
+    """Whether this skill's turns keep the model's reasoning step when it is disabled."""
+    return skill_id in {s.strip() for s in settings.llm_thinking_skills.split(",")}
+
+
+def _options(*, tools: list[dict] | None, json_mode: bool,
+             think: bool = False) -> dict[str, Any]:
     options: dict[str, Any] = {}
     if settings.llm_temperature is not None:
         options["temperature"] = settings.llm_temperature
@@ -306,4 +313,6 @@ def _options(*, tools: list[dict] | None, json_mode: bool) -> dict[str, Any]:
     # where a tool call belongs, so JSON mode is only ever requested without tools.
     elif json_mode and settings.llm_json_mode:
         options["response_format"] = {"type": "json_object"}
+    if settings.llm_disable_thinking and not think:
+        options["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
     return options

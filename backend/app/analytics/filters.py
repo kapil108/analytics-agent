@@ -231,13 +231,16 @@ class ClassFilter:
         return ", ".join(self.labels)
 
 
-def resolve_classes(classes: list[str] | None) -> ClassFilter:
+def resolve_classes(classes: list[str] | str | None) -> ClassFilter:
     """Turn requested class names into one OR-ed ILIKE predicate.
 
     Matching is by the same wildcard tokens the workbook's class columns use, so a
     filtered count and the class-wise breakdown agree by construction rather than by
     two separate lists of spellings staying in step.
     """
+    if isinstance(classes, str):
+        # A bare string would otherwise be iterated character by character.
+        classes = [classes]
     if not classes:
         return ClassFilter(tokens=list(CLASSWISE_TOKENS))
 
