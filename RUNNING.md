@@ -6,8 +6,8 @@ ingestion, metrics, tables, charts and every endpoint run on synthetic data out 
 
 - **Backend** → FastAPI on `http://localhost:8500`
 - **Frontend** → Vite dev server on `http://localhost:5173` (proxies `/api` → `:8500`)
-- **LLM** → any OpenAI-compatible endpoint with tool calling; OpenRouter's free tier by
-  default, Groq or a local Ollama as alternatives
+- **LLM** → any OpenAI-compatible endpoint with tool calling; this project runs on NVIDIA NIM
+  (§2a0), with OpenRouter, Groq or a local Ollama as alternatives
 
 Verified with: Python 3.12, Node 20, npm 10 on macOS.
 
@@ -21,7 +21,7 @@ Verified with: Python 3.12, Node 20, npm 10 on macOS.
 | Node | 18+ | `node -v` |
 | npm | 9+ | `npm -v` |
 
-A model endpoint is needed for chat answers — either a GitHub token (§2a) or Ollama (§2b).
+A model endpoint is needed for chat answers — NVIDIA NIM (§2a0), OpenRouter (§2a), Groq (§2b) or Ollama (§2c).
 
 ---
 
@@ -33,7 +33,7 @@ Each step is verifiable on its own, so a failure tells you exactly which one bro
 |---|------|-------------------|
 | 1 | Create the venv and install (§1) | `pytest -q` passes |
 | 2 | `cp .env.example .env`, set `JWT_SECRET` and `BOOTSTRAP_ADMIN_PASSWORD` (§1c) | startup logs no longer warn about defaults |
-| 3 | Choose `DATA_SOURCE` (§5) | startup logs `Loaded <n> rows into rd26` |
+| 3 | Choose `DATA_SOURCE` (§5) | startup logs `Loaded <n> rows into current_year` |
 | 4 | Start the backend (§1) | `curl /health` returns `{"status":"ok"}` |
 | 5 | Log in and check `/meta` (§1) | `stale` is `false` and `rowCounts` is non-empty |
 | 6 | Configure a model endpoint (§2) | `POST /chat` returns an answer, not "the language model is not configured" |
@@ -119,7 +119,20 @@ the system prompt alone and never touches your data.
 > HTTP 410 `github_models_retirement_brownout`). It was the previous default. If you have an
 > old `.env` pointing at `models.github.ai`, change it — no model ID on that host works.
 
-### 2a. OpenRouter (default, free tier, no local GPU)
+### 2a0. NVIDIA NIM (what this project uses)
+
+Get a key at build.nvidia.com, then in `backend/.env`:
+```
+LLM_BASE_URL=https://integrate.api.nvidia.com/v1
+LLM_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
+LLM_FALLBACK_MODELS=qwen/qwen4-35b-a3b
+LLM_API_KEY=<your key>
+LLM_DISABLE_THINKING=true          # faster: thinking only where it pays off
+LLM_THINKING_SKILLS=data-explorer  # ad-hoc SQL keeps thinking on
+```
+The free endpoint usually answers in 6–15s but can take 30–40s at busy times.
+
+### 2a. OpenRouter (free tier, no local GPU)
 
 Create a key at [openrouter.ai/keys](https://openrouter.ai/keys), then in `backend/.env`:
 
@@ -253,10 +266,14 @@ directory, so it never touches your local `data/`.
    DATA_SOURCE=gsheets
    GSHEET_ID=<the real sheet id>
    GOOGLE_APPLICATION_CREDENTIALS=./secrets/service-account.json
-   TAB_RD26=RD26_DUMP
-   TAB_RD25=RD25_DUMP
-   TAB_FINANCE=Finance Dump
-   TAB_TARGETS=Targets
+   # Tab names; these are the defaults, so set them only if the workbook differs.
+   ACADEMIC_YEAR=2027
+   TAB_CURRENT=AY27
+   TAB_LAST=AY26
+   TAB_TARGETS=Summary
+   TAB_MONTHLY_TARGETS=BH INPUT
+   TAB_WALKINS=walkins
+   TAB_REREGISTRATION=Reregistration
    ```
 4. Restart the backend and trigger a pull:
    ```bash
@@ -266,7 +283,8 @@ directory, so it never touches your local `data/`.
    are missing are reported, not invented, and the metrics that need them say so.
 
 To work from a local export instead, set `DATA_SOURCE=excel` and
-`EXCEL_FILE_PATH=../TRY.xlsx`.
+`EXCEL_FILE_PATH` to the downloaded `.xlsx` of the same workbook (same tab names).
+For a new academic year, change `ACADEMIC_YEAR` and the two tab names above.
 
 ---
 

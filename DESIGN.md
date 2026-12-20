@@ -9,7 +9,7 @@ The current code layout is documented in [backend/README.md](backend/README.md).
 ## 1. Purpose
 
 A **read-only** ("Action = none") conversational AI agent that answers natural-language
-questions about the Maharashtra / South / AP&TS student-admissions business, by running the
+questions about the South and AP&TS student-admissions business (the AY'27 South AP&TS Report workbook), by running the
 **deterministic "blackbox" business logic** (the COUNTIFS/AVERAGEIFS rules from the business-logic
 report) against a fresh daily data dump. Answers may include prose, a masked 5-row data preview,
 tables, and matplotlib charts � all streamed into a chat window.
@@ -50,10 +50,12 @@ The agent **never writes** anything back to the source and **never invents a num
 | # | Original | Now | Why |
 |---|----------|-----|-----|
 | 3 | DuckDB for everything | **DuckDB for analytics, SQLite for app state** | The analytics file is dropped and rebuilt by every refresh. Users, chat history and conversation memory cannot live in a file that gets replaced. `core/migrate.py` moves pre-split state across once. |
-| 4 | Sealed tools the LLM selects | **Unchanged, with the seam moved**: logic in `analytics/`, tools are validating wrappers | Eight of 28 tools are composites that fan out over the others, so the logic must be callable from Python, not only from the model. Thresholds are declared once in `analytics/filters.py`; a test fails the build if a threshold literal appears under `agent/tools/`. |
+| 4 | Sealed tools the LLM selects | **Unchanged, with the seam moved**: logic in `analytics/`, tools are validating wrappers | Eight of 36 tools are composites that fan out over the others, so the logic must be callable from Python, not only from the model. Thresholds are declared once in `analytics/filters.py`; a test fails the build if a threshold literal appears under `agent/tools/`. |
+| 12 | `RD26_DUMP`, `RD25_DUMP`, `Finance Dump` + assumed `Targets` tab | **The AY'27 South AP&TS workbook**: `AY27` → `current_year`, `AY26` → `last_year`, `Summary` → `targets`, `BH INPUT` → `monthly_targets`, `walkins`, `Reregistration` | The business moved to one workbook per academic year. Finance columns now live in the AY27 tab itself, and the real targets are the Summary dashboard (YTD) plus BH INPUT (this month). A new year is `ACADEMIC_YEAR` plus two tab names. |
+| 22 | `>3498` vs `>=3498` per metric | **Registration = not free and enrollment status not "Less than Registration"**; walk-in conversion = `fees_paid > 3499` | These are the AY27 Summary formulas. The old fee thresholds no longer appear in the sheet. |
 | 6 | Qwen2.5 via Ollama | **Any OpenAI-compatible endpoint**, defaulting to OpenRouter's free tier | Native tool-calling made the provider interchangeable. This paid off sooner than expected: GitHub Models, the original default, was retired on 30 July 2026, and moving off it cost three env vars and no code. The one hard requirement is native tool calling — the loop has no text-parsing fallback. |
 | 8 | matplotlib → base64 PNG image block | **Native `chart` content blocks rendered by Recharts** | A PNG cannot be hovered, resized or read by a screen reader, and it put a plotting library and font cache in the request path. The chart now ships as the tool's own data plus a `ChartSpec`. |
-| 11 | Persisted transcript keyed by conversation | **Transcript plus explicit memory slots** | A follow-up needs the center, region and metric under discussion — a handful of short values. Storing them explicitly makes "and for Pune?" work, and makes what was inherited visible in provenance instead of silently scoping a number. |
+| 11 | Persisted transcript keyed by conversation | **Transcript plus explicit memory slots** | A follow-up needs the center, region and metric under discussion — a handful of short values. Storing them explicitly makes "and for Chennai?" work, and makes what was inherited visible in provenance instead of silently scoping a number. |
 | 14 | APScheduler morning job | **Catch-up scheduler** driven by a persisted `last_success` | A cron-style job that fires at 08:30 does nothing if the process was down at 08:30. Comparing against the last elapsed cutoff refreshes exactly once, and immediately after a restart. Ingestion also does not fabricate data when the source fails: the run is recorded as failed and the previous data stands. |
 | 23 | Golden-parity harness | **Invariant harness in place; golden values pending the workbook export** | The invariants (ratios stay fractions, parts sum to the whole, scoped counts never exceed global) catch filter drift today. `GOLDEN` in `tests/test_parity.py` is the one dict to fill for cell-for-cell agreement. |
 
@@ -71,7 +73,7 @@ The agent **never writes** anything back to the source and **never invents a num
 ??????????????????????????????????????????????????????????????????
 ? Backend � Python FastAPI                                         ?
 ?                                                                 ?
-?  Chat layer:  Pydantic AI agent (Qwen2.5 via Ollama)           ?
+?  Chat layer:  agent loop (NVIDIA NIM, OpenAI-compatible)      ?
 ?    � system prompt = data dictionary + tool catalog            ?
 ?    � LLM-Guard (input + output scanners, PII masking)          ?
 ?    � SSE emitter (v2 events + state-delta)                     ?
@@ -81,7 +83,7 @@ The agent **never writes** anything back to the source and **never invents a num
 ?    � center/region registry resolver                          ?
 ?    � matplotlib chart renderer ? base64 PNG                   ?
 ?                                                                 ?
-?  Data layer:  DuckDB (RD26, RD25, Finance Dump, targets)       ?
+?  Data layer:  DuckDB (AY27, AY26, targets, walkins, rereg)    ?
 ?                                                                 ?
 ?  Ingestion:  APScheduler morning job + POST /refresh           ?
 ?    � Google Sheets API pull ? Pydantic validate ? replace      ?
@@ -101,7 +103,7 @@ The flat agent was replaced by a layered engine, held together by three contract
 - **A tool is a validated wrapper.** `@tool(name, description, ParamsModel)` derives the
   OpenAI function schema from a pydantic model and validates arguments before any SQL
   runs, so a hallucinated argument becomes a corrective message rather than a wrong
-  number. 28 tools, all one-liners delegating to analytics.
+  number. 36 tools, all one-liners delegating to analytics.
 - **`ToolResult` is the universal envelope.** `ok` with `values`, an optional table and
   `ChartSpec`, and a `Provenance`; or not-ok with `unavailable_reason` (source missing) or
   `clarification` (ambiguous center).
@@ -140,24 +142,25 @@ registry, reference date) -> `core/` (config, DuckDB, SQLite, security), plus
 
 All tools honor the standard filter set unless noted, and each replicates its source formula **exactly**.
 
-**Metric tools**
-- `fresh_registrations(center, region, date_cutoff?)` � `L>3498`, not-free, Active.
-- `registration_achievement_pct(center, region)` � needs target.
-- `senior_retention(center, region)` � two-part RD25 formula (`Total Paid` + `4th EMI Paid`, `enrolled_years>1`, `<>Admission Cancelled`); `senior_retention_pct` needs target.
-- `monthly_admissions(center, region)` (+ `_pct`, + `pending_to_target`) � current month via EOMONTH logic on reference date.
-- `dod_admissions(center, region, date)` and `dod_trend(center, region, days=20)`.
-- `monthwise_trend(center, region)`.
-- `classwise_breakdown(center)` � 8th�Dropper NEET (`>=3498`, `*<class>*` wildcards).
-- `finance_1st_emi(center)` (+ `_pct`) � `>=3498`, `N <> *token*`.
-- `autopay(center, region)` (+ `_pct`) � `R` not blank, `<>*Disbural*`, `<>*Cancel*`.
-- `loan_eligibility(center, region)` � eligible / not-eligible (+ `_pct`).
-- `second_emi(center, region)` � base (Finance Dump two-part), paid, `_pct`, `delta`.
-- `arpu(center, region)` � current, delta, shortfall %, profit/loss label, revenue-in-crores.
-- `cancellations(center, region)` � count + rate (note: cancellation count does NOT filter free/active/fees).
+**Metric tools** (names as the model sees them; logic in `backend/app/analytics/`)
+- Registrations and admissions: `get_fresh_registrations` (YTD vs Summary target),
+  `get_admissions_done`, `get_monthly_registrations` (this month vs BH INPUT target, with
+  pending and daily run rate), `get_dod_registrations`, `get_monthly_trend`,
+  `get_conversion_trend`, `get_classwise_breakdown`, `get_stream_breakdown`,
+  `get_yoy_comparison` (AY27 vs AY26, re-registrations from the Reregistration tab),
+  `get_walkin_conversion`, `get_pending_registrations`, `get_admissions_summary`.
+- Finance: `get_payment_modes`, `get_autopay`, `get_enach_penetration`, `get_first_emi`,
+  `get_emi_funnel`, `get_eligibility`, `get_fee_collection`, `get_discount_mix`,
+  `get_finance_summary`.
+- Retention and revenue: `get_retention` (from AY26), `get_total_achievement`
+  (admissions + retention vs combined target), `get_arpu`, `get_arpu_by_center`,
+  `get_arpu_breakdown`, `get_cancellations`, `get_cancellations_by_center`.
+- Roll-ups: `get_region_rollup`, `get_center_rollup`, `get_target_scoreboard` (Summary
+  A1:M18, including target-only centers such as Pondicherry).
 
 **Utility tools**
 - `preview_columns(table, n=5)` � masked sample (names/reg-numbers never projected).
-- `describe_tables`, `list_centers`, `get_data_freshness` � schema and availability.
+- `describe_tables`, `list_centers`, `get_data_freshness` - schema and availability.
 - `explore_data(sql, limit?)` � guarded ad-hoc `SELECT` for questions no metric tool
   covers: single statement, row-capped, PII columns denied, running on a read-only
   `ATTACH` with external file access disabled.
@@ -168,12 +171,18 @@ All tools honor the standard filter set unless noted, and each replicates its so
   something it did not measure.
 
 ## 5. Data-Fidelity Notes (must replicate, do NOT normalize)
-- Threshold: fresh-reg `L>3498`; class-wise & Finance `Reg` `L>=3498`. Kept per-metric.
-- `free_admission` compared as both `"False"` (string) and `FALSE` (bool) across formulas.
-- `newpayment_checks` wildcard `<>*token*`; `2nd EMI` also `<>1st EMI Paid`.
-- `ep_status` autopay excludes `*Disbural*` (source typo � matched verbatim) and `*Cancel*`.
-- `cancellations` uses only center + `form_status = 'Admission Cancelled'` (no free/active/fees filter).
-- Finance Dump has **different column letters** than RD26_DUMP (J=center, A=region, T=scheme, I=status, P=payment, D=batch).
+- Registration (Summary!C2): `enrollment_status NOT ILIKE '%less%'` and `free_admission = FALSE`.
+- Admission (Summary!F2): `enrollment_status = 'Admission'` only; not combined with the "less" rule.
+- Retention (Summary!I2) is read from last year's tab (`AY26`): status "Retained".
+- Walk-in conversion (Summary!C128) counts only registrations with `fees_paid > 3499`.
+- Fresh vs retention schemes: a scheme name containing `- R` is a retention scheme.
+- `newpayment_checks` wildcard `<>*token*` for the first-EMI milestone.
+- Reference date = latest `joining_date` in AY27 (the sheet's `TODAY()-1`); "this month",
+  "yesterday" and the daily run rate count from it, not from the server clock.
+- BH INPUT's target column is named for its month ("December Targets"); a month with no
+  matching target reports no target rather than last month's.
+- Headers are year-stamped (`AY27 Enrollment Status`); the loader strips the year so code
+  is year-free.
 
 ## 6. Guardrails & PII
 - Aggregate-analytics posture: PII (name, regno) used internally for computation, **never emitted**.
@@ -185,7 +194,7 @@ All tools honor the standard filter set unless noted, and each replicates its so
 
 **Phase 0 � Foundations**
 - Repo scaffold: `backend/` (FastAPI, DuckDB, Pydantic AI, LLM-Guard), `frontend/` (Vite React TS), shared type defs.
-- Google Sheets service-account auth + `POST /refresh` pulling `RD26_DUMP` into DuckDB with Pydantic schema validation.
+- Google Sheets service-account auth + `POST /refresh` pulling the current-year dump (then `RD26_DUMP`, now `AY27`) into DuckDB with Pydantic schema validation.
 - Center/region registry from distinct data values.
 
 **Phase 1 � End-to-end thin slice**
@@ -197,7 +206,7 @@ All tools honor the standard filter set unless noted, and each replicates its so
 **Phase 2 � Full metric catalog**
 - All admission/registration/monthly/DOD/classwise/finance/ARPU/cancellation tools + roll-ups.
 - Targets table ingest ? % achievement / pending / ARPU delta / profit-loss.
-- RD25 + Finance Dump ingest.
+- Last-year and finance ingest (then RD25 + Finance Dump; now AY26, with finance columns in AY27).
 - Reference-date anchoring across all time-relative tools.
 
 **Phase 3 � Visualization & polish** (done, via chart blocks rather than PNGs)
@@ -214,18 +223,19 @@ All tools honor the standard filter set unless noted, and each replicates its so
 
 ## 8. Resolved Configuration
 
-### 8.1 Google Sheet + Targets (ASSUMED for now — confirm before ingest)
-- Sheet ID + service-account credentials come from env/config: `GSHEET_ID`, `GOOGLE_APPLICATION_CREDENTIALS`. Placeholder until the real workbook is shared.
-- **Assumed targets tab**: a tab named `Targets` with one row per (region, center) and columns:
-  `region, center, class_course, reg_target, retention_target, monthly_target, arpu_target`.
-  - `class_course` is optional (blank = center-level target); populated rows enable class-wise targets.
-- Ingested into a DuckDB `targets` table; joined by `(region, center[, class_course])` for all % / delta / pending / profit-loss metrics.
-- **To confirm later:** real Sheet ID, actual targets tab name + exact layout (adjust column mapping if different).
+### 8.1 Google Sheet + Targets (confirmed)
+- Sheet ID + service-account credentials come from env: `GSHEET_ID`, `GOOGLE_APPLICATION_CREDENTIALS`.
+  The workbook must be shared (Viewer) with the service account's `client_email`.
+- Targets are the workbook's own dashboards, not a separate tab: `Summary` (YTD
+  registration, admission and retention targets per center, ending at its TOTAL row) and
+  `BH INPUT` (this month's target per center).
 
-### 8.2 LLM — Qwen2.5 (free, open-weight, Apache-2.0)
-- Runs locally via Ollama at zero API cost; only GPU/VRAM required.
-- Size chosen by VM VRAM (4-bit quant): **32B if ≥24 GB** (preferred — best tool-calling), **14B if 12–16 GB**.
-- Model tag configurable via env `OLLAMA_MODEL` (e.g. `qwen2.5:32b-instruct`).
+### 8.2 LLM - NVIDIA NIM (OpenAI-compatible)
+- `nvidia/nemotron-3.5-lightning-30b-a3b`, falling back to `qwen/qwen4-35b-a3b`.
+- Any OpenAI-compatible endpoint with native tool calling works (`LLM_BASE_URL`,
+  `LLM_MODEL`); see RUNNING.md §2.
+- Thinking is off except on the first tool-choosing step and the data-explorer skill,
+  which keeps answers fast without losing accuracy.
 
 ### 8.3 Auth — User Table (free)
 - v1 uses a **user table** (username + bcrypt-hashed password) in the app DB, session/JWT token gating all endpoints.

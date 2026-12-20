@@ -57,12 +57,13 @@ def get_arpu(center: str | None = None, region: str | None = None) -> ToolResult
     return revenue.arpu(center=center, region=region)
 ```
 
-Roughly eight of the 28 tools are composites — `get_finance_summary`,
+Roughly eight of the 36 tools are composites — `get_finance_summary`,
 `get_region_rollup`, `get_target_scoreboard`, `get_arpu_by_center` — that fan out over
-the other twenty, so the logic has to be callable from Python and not only from the
-model. More importantly, thresholds must be declared once: the workbook deliberately
-uses `fees_paid > 3498` for some metrics and `>= 3498` for others, and a second copy of
-that literal in a wrapper is a second source of truth that will drift.
+the rest, so the logic has to be callable from Python and not only from the
+model. More importantly, rules must be declared once: the workbook counts a registration
+as a not-free row whose enrollment status is not "Less than Registration", but walk-in
+conversion counts only `fees_paid > 3499`, and a second copy of either rule in a wrapper
+is a second source of truth that will drift.
 `tests/test_tools.py` fails the build if any threshold from `analytics/filters.py`
 appears under `agent/tools/`.
 
@@ -73,23 +74,22 @@ anything ambiguous or unrecognised declines instead.
 
 | Input | Resolves to | Label |
 |---|---|---|
-| `center="Panvel"` | one center | `Mumbai - Panvel Vidyapeeth` |
-| `center="Pune"` | every center in that city | `Pune (6 centers)` |
-| `region="Maharashtra"` | one region | `Maharashtra region` |
-| `region="Maharashtra", exclude="Mumbai"` | the region minus a city | `Maharashtra region excluding Mumbai (17 centers)` |
+| `center="Banaswadi"` | one center | `Bengaluru - Banaswadi Vidyapeeth` |
+| `center="Chennai"` | every center in that city | `Chennai (4 centers)` |
+| `region="South"` | one region | `South region` |
+| `region="South", exclude="Chennai"` | the region minus a city | `South region excluding Chennai (9 centers)` |
 
-Centers are named by city (`Pune - FC Road Vidyapeeth`), so a term matching several
-centers of the *same* city is not ambiguous — "Pune" means all six, and asking which one
-was meant is the wrong question. A term spanning two cities is genuinely ambiguous and
-still asks: `"Kalyan"` exists in both Dombivali and Mumbai. Exact center and region names
-always win before any grouping is considered, so `"Nagpur Vidyapeeth"` is that one center
-rather than the Nagpur group.
+Centers are named by city (`Chennai - Annanagar Vidyapeeth`), so a term matching several
+centers of the *same* city is not ambiguous — "Chennai" means all four, and asking which
+one was meant is the wrong question. A term spanning two cities is genuinely ambiguous and
+still asks: `"Nagar"` matches centers in both Bengaluru and Chennai. Exact center and
+region names always win before any grouping is considered.
 
 Aggregating trades a clarifying question for an assumption, so the center count is part
 of the label and travels into the chart title and the provenance line. The scope is
 always visible in the answer.
 
-`exclude` exists because "Mumbai versus the rest of Maharashtra" cannot be answered by
+`exclude` exists because "Chennai versus the rest of South" cannot be answered by
 subtracting two figures — the excluded centers are in both totals. It has to be a
 predicate, and `tests/test_scope.py` asserts the part plus the rest equals the whole.
 
@@ -130,7 +130,7 @@ chronologically instead of the shorter one being appended after the longer one.
 
 | Store | File | Holds | Lifetime |
 |---|---|---|---|
-| DuckDB | `data/analytics.duckdb` | `rd26`, `rd25`, `finance_dump`, `targets` | replaced wholesale each morning |
+| DuckDB | `data/analytics.duckdb` | `current_year`, `last_year`, `targets`, `monthly_targets`, `walkins`, `reregistration` | replaced wholesale each morning |
 | SQLite | `data/app.sqlite3` | `users`, `conversations`, `messages`, `conversation_memory`, `meta`, `refresh_runs` | survives every refresh |
 
 The split exists because the analytics file is dropped and rebuilt daily; logins and
