@@ -116,6 +116,13 @@ def router_prompt() -> str:
         "knowledge.\n"
         "- Use data-explorer only when no metric skill covers the question.\n"
         "- If the message is a follow-up, route on what is being asked now, using the "
-        "earlier turns only to resolve pronouns and omitted scope.\n\n"
-        'Reply with JSON only: {"skill_id": "<id>", "reason": "<short reason>"}'
+        "earlier turns only to resolve pronouns and omitted scope.\n"
+        "- Set off_topic to true when the message has nothing to do with this "
+        "business's admissions, finance, centers, students or data, or with this "
+        "assistant: jokes, stories, poems, songs, general knowledge, news, weather, "
+        "sports, coding help, homework, translations, personal or medical advice, other "
+        "companies. Greetings, thanks, 'what can you do', and questions about a metric, "
+        "a definition or an earlier answer are NOT off topic.\n\n"
+        'Reply with JSON only: {"skill_id": "<id>", "reason": "<short reason>", '
+        '"off_topic": <true|false>}'
     )

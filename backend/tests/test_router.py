@@ -65,3 +65,38 @@ def test_every_skill_is_reachable_by_its_own_triggers():
                 unreachable.append(f"{skill.skill_id}: {trigger!r} -> "
                                    f"{keyword_route(trigger).skill_id}")
     assert not unreachable, "; ".join(unreachable)
+
+
+def test_an_off_topic_message_gets_the_fixed_reply_and_runs_no_tools(monkeypatch):
+    """A model asked for jokes will write jokes; the reply must not come from it."""
+    import asyncio
+    from app.agent import router as router_mod, runtime
+    from app.agent import loop as loop_mod
+    from app.core.config import settings
+
+    async def choose(message, history):
+        return ("knowledge", "asks for jokes", True)
+
+    async def never(*args, **kwargs):
+        raise AssertionError("the agent loop must not run for an off-topic message")
+
+    monkeypatch.setattr(settings, "llm_api_key", "test-key")
+    monkeypatch.setattr(router_mod, "_llm_choice", choose)
+    monkeypatch.setattr(loop_mod, "run_loop", never)
+    result = asyncio.run(runtime.run_turn("send me some jokes"))
+    assert result.text == runtime.OFF_TOPIC_REPLY
+    assert result.tool_calls == [] and result.artifacts == []
+
+
+def test_an_on_topic_choice_is_not_marked_off_topic(monkeypatch):
+    import asyncio
+    from app.agent import router as router_mod
+    from app.core.config import settings
+
+    async def choose(message, history):
+        return ("admissions", "registrations", False)
+
+    monkeypatch.setattr(settings, "llm_api_key", "test-key")
+    monkeypatch.setattr(router_mod, "_llm_choice", choose)
+    route = asyncio.run(router_mod.route("how many registrations"))
+    assert route.skill_id == "admissions" and not route.off_topic

@@ -137,6 +137,18 @@ def _blocks(results: list[ToolResult]) -> tuple[list[ContentBlock], list[str]]:
     return blocks, provenance
 
 
+# Fixed rather than model-written: a model asked for a joke will happily write one.
+OFF_TOPIC_REPLY = (
+    "I can only help with the admissions and finance data for your centers, so I "
+    "can't help with that one.\n\n"
+    "Try asking, for example:\n"
+    "- *Is mahine kitne registrations hue aur DRR kya hai?*\n"
+    "- *Summary of all centers vs target*\n"
+    "- *South class-wise registrations pie chart*\n"
+    "- *Vijayawada ka EMI funnel dikhao*"
+)
+
+
 async def run_turn(message: str, conversation_id: str | None = None,
                    history: list[dict] | None = None,
                    progress: Progress | None = None) -> TurnResult:
@@ -151,6 +163,13 @@ async def run_turn(message: str, conversation_id: str | None = None,
         progress("Choosing the right skill...")
     route = await router.route(message, history)
     log.info("Routed to %s via %s (%s)", route.skill_id, route.method, route.reason)
+
+    if route.off_topic:
+        log.info("Off-topic request declined in %.0fms",
+                 (time.perf_counter() - started) * 1000)
+        return TurnResult(text=OFF_TOPIC_REPLY, skill_id=route.skill_id,
+                          skill_name=route.skill.name, route_reason=route.reason,
+                          route_method=route.method)
 
     outcome = await loop.run_loop(
         message=message, skill=route.skill, history=history, slots=slots,

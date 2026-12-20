@@ -41,6 +41,10 @@ class Route:
     skill: Skill
     reason: str
     method: str          # "llm" | "keyword"
+    # Set by the model when the message has nothing to do with this business or this
+    # assistant (jokes, poems, general knowledge). The runtime answers those with a fixed
+    # reply instead of letting a model improvise one.
+    off_topic: bool = False
 
     @property
     def skill_id(self) -> str:
@@ -113,7 +117,10 @@ async def route(message: str, history: list[dict] | None = None) -> Route:
 
     if choice is None:
         return fallback
-    skill_id, reason = choice
+    skill_id, reason, off_topic = choice
+    if off_topic:
+        return Route(skill=get_skill(FALLBACK_SKILL_ID), reason=reason or "off topic",
+                     method="llm", off_topic=True)
     skill = get_skill(skill_id)
     if skill.skill_id != skill_id:
         log.info("Router chose unknown skill %r; using keyword routing", skill_id)
@@ -122,7 +129,7 @@ async def route(message: str, history: list[dict] | None = None) -> Route:
 
 
 async def _llm_choice(message: str,
-                      history: list[dict] | None) -> tuple[str, str] | None:
+                      history: list[dict] | None) -> tuple[str, str, bool] | None:
     messages: list[dict] = [{"role": "system", "content": prompts.router_prompt()}]
     for turn in (history or [])[-4:]:
         messages.append({"role": turn["role"], "content": turn["content"][:500]})
@@ -136,7 +143,9 @@ async def _llm_choice(message: str,
     if not isinstance(skill_id, str):
         return None
     reason = data.get("reason")
-    return skill_id.strip(), reason.strip() if isinstance(reason, str) else ""
+    off_topic = data.get("off_topic") is True
+    return (skill_id.strip(), reason.strip() if isinstance(reason, str) else "",
+            off_topic)
 
 
 def _parse_json(text: str) -> object:
