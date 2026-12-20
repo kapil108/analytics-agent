@@ -203,3 +203,34 @@ def test_a_class_filtered_count_has_no_target():
     """The target covers all nine classes, so a subset cannot be measured against it."""
     result = admissions.fresh_registrations(region="Maharashtra", classes=["Dropper NEET"])
     assert result.values["target"] is None
+
+
+@pytest.mark.parametrize("word", ["all", "All centers", "overall", "Total", "all-centres"])
+def test_words_meaning_everything_select_all_centers(word):
+    """A model often passes "all" for an org-wide question; that must not be refused."""
+    everything = admissions.fresh_registrations()
+    result = admissions.fresh_registrations(center=word)
+    assert result.ok, result.clarification
+    assert result.values["value"] == everything.values["value"]
+
+
+@pytest.mark.parametrize("word", ["none", "None", "nil", "n/a", ""])
+def test_an_exclusion_meaning_nothing_excludes_nothing(word):
+    """exclude="none" once produced `NOT IN ()`, a SQL syntax error."""
+    everything = admissions.fresh_registrations()
+    result = admissions.fresh_registrations(exclude=word)
+    assert result.ok and result.values["value"] == everything.values["value"]
+
+
+def test_excluding_everything_asks_instead_of_breaking():
+    result = admissions.fresh_registrations(region="South", exclude="all")
+    assert not result.ok and result.clarification
+
+
+@pytest.mark.parametrize("phrase", ["whole organisation", "the entire organization",
+                                    "organisation-wide", "overall data", "all branches"])
+def test_whole_organisation_phrasing_selects_all_centers(phrase):
+    """Tool descriptions say "omit for the whole organisation"; models echo the phrase."""
+    result = admissions.fresh_registrations(center=phrase)
+    assert result.ok, result.clarification
+    assert result.values["value"] == admissions.fresh_registrations().values["value"]

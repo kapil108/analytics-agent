@@ -25,7 +25,7 @@ from typing import Any, Callable
 from ..analytics.result import ToolResult
 from ..core.config import settings
 from . import llm, memory, prompts
-from .skills import Skill
+from .skills import FALLBACK_SKILL_ID, Skill
 from .tools import REGISTRY, get_tool, schemas_for
 
 log = logging.getLogger(__name__)
@@ -52,6 +52,17 @@ class LoopOutcome:
 NO_MODEL_MESSAGE = (
     "The language model is not configured, so I cannot answer questions yet. "
     "Set LLM_API_KEY in backend/.env and restart. See RUNNING.md §2 for providers.")
+
+
+def _strip_model_provenance(text: str) -> str:
+    """Drop "How I got this" lines the model wrote itself.
+
+    The real line is built from tool provenance by the renderer. A model-written one
+    imitates that format and can describe a tool that never ran.
+    """
+    kept = [line for line in text.splitlines()
+            if not line.strip().lstrip("*_ ").lower().startswith("how i got this")]
+    return "\n".join(kept).strip()
 
 
 async def run_loop(message: str, skill: Skill, history: list[dict] | None = None,
@@ -84,7 +95,15 @@ async def run_loop(message: str, skill: Skill, history: list[dict] | None = None
             choice = await llm.complete(
                 messages, tools=schemas if schemas else None,
                 purpose=f"{skill.skill_id} turn (iteration {iteration})",
-                think=llm.thinking_skill(skill.skill_id))
+                # The first iteration picks the tool and its scope, which is where
+                # answering without reasoning went wrong (an unasked-for region, no
+                # call at all). Later iterations mostly word the results.
+                think=iteration == 1 or llm.thinking_skill(skill.skill_id),
+                # A data skill must fetch before it speaks. Left to choose, the model
+                # sometimes answered from memory: invented tables, no chart, and an
+                # imitation "How I got this" line copied from earlier turns.
+                tool_choice="required" if iteration == 1 and skill.skill_id != FALLBACK_SKILL_ID
+                else "auto")
         except llm.LlmUnavailable as e:
             # Results already gathered are real numbers and must not be thrown away
             # because the model went down before it could word them.
@@ -102,7 +121,7 @@ async def run_loop(message: str, skill: Skill, history: list[dict] | None = None
         calls = getattr(choice, "tool_calls", None) or []
 
         if not calls:
-            outcome.text = (choice.content or "").strip()
+            outcome.text = _strip_model_provenance(choice.content or "")
             return outcome
 
         messages.append({

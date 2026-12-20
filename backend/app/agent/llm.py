@@ -241,7 +241,8 @@ async def complete(messages: list[dict[str, Any]], *,
                    tools: list[dict] | None = None,
                    json_mode: bool = False,
                    purpose: str = "completion",
-                   think: bool = False) -> Any:
+                   think: bool = False,
+                   tool_choice: str = "auto") -> Any:
     """Return the assistant message, trying every model in the chain.
 
     Raises LlmUnavailable when the whole chain is exhausted, so no caller can mistake
@@ -260,7 +261,8 @@ async def complete(messages: list[dict[str, Any]], *,
             try:
                 response = await client.chat.completions.create(
                     model=model, messages=messages,
-                    **_options(tools=tools, json_mode=json_mode, think=think))
+                    **_options(tools=tools, json_mode=json_mode, think=think,
+                               tool_choice=tool_choice))
                 message = _message_of(response)
                 if model_index:
                     log.warning("%s answered by fallback model %s", purpose, model)
@@ -302,13 +304,13 @@ def thinking_skill(skill_id: str) -> bool:
 
 
 def _options(*, tools: list[dict] | None, json_mode: bool,
-             think: bool = False) -> dict[str, Any]:
+             think: bool = False, tool_choice: str = "auto") -> dict[str, Any]:
     options: dict[str, Any] = {}
     if settings.llm_temperature is not None:
         options["temperature"] = settings.llm_temperature
     if tools:
         options["tools"] = tools
-        options["tool_choice"] = "auto"
+        options["tool_choice"] = tool_choice
     # response_format and tools together confuse some providers into returning prose
     # where a tool call belongs, so JSON mode is only ever requested without tools.
     elif json_mode and settings.llm_json_mode:

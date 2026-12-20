@@ -125,9 +125,11 @@ def center_rollup(metric_name: str = "registrations",
                 metric, scope.clarification or "", scope.candidates)
         centers = registry.centers_in_region(scope.region) if scope.region else []
         scope_label = scope.describe()
+        region_name = scope.region
     else:
         centers = registry.all_centers()
         scope_label = "all centers"
+        region_name = None
 
     rows: list[list[object]] = []
     total = 0.0
@@ -168,6 +170,28 @@ def center_rollup(metric_name: str = "registrations",
     )
 
 
+def _target_only_centers(seen: set[str], region: str | None) -> list[tuple]:
+    """Summary-tab centers that have targets but no rows in this year's dump."""
+    from ..core.database import execute
+    from ..data import availability
+    if not availability.is_available(TABLE_TARGETS):
+        return []
+    sql = (f"SELECT trim(center), reg_target, adm_target, retention_target "
+           f"FROM {TABLE_TARGETS} WHERE center IS NOT NULL")
+    params: list[object] = []
+    if region:
+        sql += " AND region = ?"
+        params.append(region)
+    known = {c.strip().lower() for c in seen}
+    out = []
+    for center, reg_t, adm_t, ret_t in execute(sql, params):
+        if center.lower() in known or (reg_t is None and adm_t is None and ret_t is None):
+            continue
+        # The Summary tab spells it "pondicherry"; show the canonical capitalisation.
+        out.append((center[:1].upper() + center[1:], reg_t, adm_t, ret_t))
+    return out
+
+
 def target_scoreboard(region: str | None = None) -> ToolResult:
     """Every center against its targets, with a TOTAL row. Summary!A1:M18.
 
@@ -188,9 +212,11 @@ def target_scoreboard(region: str | None = None) -> ToolResult:
                 metric, scope.clarification or "", scope.candidates)
         centers = registry.centers_in_region(scope.region) if scope.region else []
         scope_label = scope.describe()
+        region_name = scope.region
     else:
         centers = registry.all_centers()
         scope_label = "all centers"
+        region_name = None
 
     rows: list[list[object]] = []
     sums = [0.0] * 8
@@ -213,6 +239,18 @@ def target_scoreboard(region: str | None = None) -> ToolResult:
             row += [_round(t), v, _pctstr(pct(v, t))]
             sums[2 * i] += float(t or 0)
             sums[2 * i + 1] += float(v or 0)
+            has_target[i] = has_target[i] or t is not None
+        rows.append(row)
+
+    # A center with a target but no students yet (Pondicherry at launch) is still in
+    # the Summary TOTAL, so leaving it out would overstate achievement.
+    for center, reg_t, adm_t, ret_t in _target_only_centers(
+            {r[0] for r in rows}, region_name):
+        tot_t = None if adm_t is None and ret_t is None else (adm_t or 0) + (ret_t or 0)
+        row = [center]
+        for i, t in enumerate((reg_t, adm_t, ret_t, tot_t)):
+            row += [_round(t), 0, _pctstr(pct(0, t))]
+            sums[2 * i] += float(t or 0)
             has_target[i] = has_target[i] or t is not None
         rows.append(row)
 

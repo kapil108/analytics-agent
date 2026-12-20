@@ -14,7 +14,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Callable, Sequence, Type
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from ...analytics.result import ToolResult
 # Imported so the advertised class names cannot drift from the ones analytics accepts.
@@ -130,6 +130,32 @@ class Params(BaseModel):
     """
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _null_words_are_absent(cls, data: Any) -> Any:
+        """Treat "None", "null", "" and similar strings as an omitted argument.
+
+        Models often fill an optional field with the *word* None rather than leave it
+        out; resolved as a center name, that became "I do not recognise 'None'" and a
+        needless "which center?" question on organisation-wide queries.
+        """
+        if not isinstance(data, dict):
+            return data
+        cleaned = {}
+        for key, value in data.items():
+            if isinstance(value, str) and value.strip().lower() in _NULL_WORDS:
+                continue
+            if isinstance(value, list):
+                value = [v for v in value
+                         if not (isinstance(v, str) and v.strip().lower() in _NULL_WORDS)]
+                if not value:
+                    continue
+            cleaned[key] = value
+        return cleaned
+
+
+_NULL_WORDS = {"", "none", "null", "nil", "n/a", "na", "undefined", "-"}
+
 
 class NoParams(Params):
     pass
@@ -137,11 +163,12 @@ class NoParams(Params):
 
 class ScopeParams(Params):
     center: str | None = Field(
-        None, description="Center name or a distinctive part of it, e.g. 'Panvel' or "
-                          "'Mumbai - Panvel Vidyapeeth'. Omit for the whole organisation.")
+        None, description="Center name, a distinctive part of it, or a city, e.g. "
+                          "'Banaswadi', 'Bengaluru - Banaswadi Vidyapeeth' or 'Chennai'. "
+                          "Leave out entirely for all centers; do not ask the user.")
     region: str | None = Field(
-        None, description="Region name: 'Maharashtra', 'AP & TS' or 'South'. Omit for "
-                          "the whole organisation.")
+        None, description="Region name: 'South' or 'AP & TS'. Leave out entirely for "
+                          "all centers.")
 
 
 # The admissions family accepts exclusion and class filters on top of the shared scope.
@@ -155,8 +182,8 @@ _CLASS_LABELS = ", ".join(label for label, _ in CLASSWISE_TOKENS)
 class AdmissionsScopeParams(ScopeParams):
     exclude: str | None = Field(
         None, description="Subtract a center, city or region from the scope. Use for "
-                          "'rest of' and 'excluding' questions: region='Maharashtra' with "
-                          "exclude='Mumbai' means the Maharashtra centers outside Mumbai.")
+                          "'rest of' and 'excluding' questions: region='South' with "
+                          "exclude='Bengaluru' means the South centers outside Bengaluru.")
 
 
 class AdmissionsFilterParams(AdmissionsScopeParams):
@@ -169,7 +196,7 @@ class AdmissionsFilterParams(AdmissionsScopeParams):
 class AdmissionsCompareParams(AdmissionsFilterParams):
     compare: list[str] | None = Field(
         None, description="Two to five centers, cities or regions to chart together, "
-                          "e.g. ['Maharashtra', 'South'] or ['Pune', 'Nagpur']. One call "
+                          "e.g. ['South', 'AP & TS'] or ['Bengaluru', 'Chennai']. One call "
                           "with compare produces a single chart with one line per scope, "
                           "which is far more readable than calling this tool once per "
                           "scope. Overrides center and region when set.")
@@ -189,11 +216,13 @@ class AdmissionsDailyParams(AdmissionsCompareParams):
 
 
 class AdmissionsTrendParams(AdmissionsCompareParams):
-    months: int = Field(12, ge=1, le=36, description="How many months back to report.")
+    months: int = Field(12, ge=0, le=36,
+                        description="How many months back to report; 0 means the whole season.")
 
 
 class ConversionTrendParams(AdmissionsFilterParams):
-    months: int = Field(12, ge=1, le=36, description="How many months back to report.")
+    months: int = Field(12, ge=0, le=36,
+                        description="How many months back to report; 0 means the whole season.")
 
 
 class WalkinParams(ScopeParams):

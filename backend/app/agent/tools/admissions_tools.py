@@ -72,7 +72,7 @@ def get_monthly_trend(center: str | None = None, region: str | None = None,
                       months: int = 12, exclude: str | None = None,
                       classes: list[str] | None = None,
                       compare: list[str] | None = None) -> ToolResult:
-    return admissions.monthly_trend(center=center, region=region, months=months,
+    return admissions.monthly_trend(center=center, region=region, months=months or 12,
                                     exclude=exclude, classes=classes, compare=compare)
 
 
@@ -84,7 +84,7 @@ def get_monthly_trend(center: str | None = None, region: str | None = None,
 def get_conversion_trend(center: str | None = None, region: str | None = None,
                          months: int = 12, exclude: str | None = None,
                          classes: list[str] | None = None) -> ToolResult:
-    return admissions.conversion_trend(center=center, region=region, months=months,
+    return admissions.conversion_trend(center=center, region=region, months=months or 12,
                                        exclude=exclude, classes=classes)
 
 

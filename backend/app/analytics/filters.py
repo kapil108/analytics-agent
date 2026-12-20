@@ -119,13 +119,52 @@ def resolve_scope(center: str | None = None, region: str | None = None,
     """
     term = center or region
     scope = _base_scope(term)
-    if not scope.ok or not exclude or not str(exclude).strip():
+    if (not scope.ok or not exclude or str(exclude).strip().lower() in _NO_EXCLUSION_WORDS):
         return scope
+    if _means_everything(exclude):
+        return Scope(clarification=(
+            f"Excluding '{exclude}' would leave nothing to count. Which center, city or "
+            f"region should be left out?"))
     return _with_exclusion(scope, str(exclude))
+
+
+# Words a model (or a user) passes when it means "no filter". Refusing them turned
+# "overall eligibility" into a needless "which center?" question.
+_ALL_SCOPE_WORDS = {"all", "all centers", "all centres", "all center", "all centre",
+                    "overall", "total", "everything", "all regions", "organisation",
+                    "organization", "company", "global", "national", "all india", "india",
+                    "entire", "whole", "any", "sab", "sabhi", "pura", "poora"}
+# Words meaning "exclude nothing" — a model fills the optional field rather than omit it.
+_NO_EXCLUSION_WORDS = {"none", "no", "nil", "null", "na", "n/a", "nothing", "-", ""}
+
+
+def _norm_scope_word(term: object) -> str:
+    return " ".join(str(term).lower().replace("-", " ").split())
+
+
+# Filler around those words: "the whole organisation", "organisation-wide",
+# "overall data". The tool descriptions say "omit for the whole organisation", and
+# models echo that phrase back as the value.
+_ALL_SCOPE_FILLER = {"the", "whole", "entire", "all", "overall", "total", "wide",
+                     "of", "data", "level", "our", "my", "across", "every", "full"}
+_ALL_SCOPE_NOUNS = {"organisation", "organization", "org", "company", "centers",
+                    "centres", "center", "centre", "regions", "branches", "india",
+                    "business", "network"}
+
+
+def _means_everything(term: object) -> bool:
+    norm = _norm_scope_word(term)
+    if norm in _ALL_SCOPE_WORDS:
+        return True
+    words = [w for w in norm.split() if w not in _ALL_SCOPE_FILLER]
+    # Only filler ("overall data") or filler plus a whole-organisation noun.
+    return not words or all(w in _ALL_SCOPE_NOUNS for w in words)
 
 
 def _base_scope(term: str | None) -> Scope:
     if not term or not str(term).strip():
+        return Scope(label="all centers")
+    if _means_everything(term):
         return Scope(label="all centers")
 
     resolution = registry.resolve(str(term))

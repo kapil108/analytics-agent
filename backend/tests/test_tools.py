@@ -112,3 +112,13 @@ def test_run_wraps_analytics_failure_as_not_ok():
     result = get_tool("explore_data").run({"sql": "SELECT * FROM no_such_table"})
     assert not result.ok
     assert result.decline_reason()
+
+
+def test_null_words_count_as_omitted_arguments():
+    """A model passing center="None" must get the whole organisation, not a question."""
+    tool = get_tool("get_fresh_registrations")
+    everything = tool.run({}).values["value"]
+    for word in ("None", "null", "", "N/A"):
+        result = tool.run({"center": word, "region": word})
+        assert result.ok, result.clarification
+        assert result.values["value"] == everything

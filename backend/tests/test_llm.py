@@ -367,3 +367,20 @@ def test_an_unconfigured_model_explains_itself(monkeypatch):
     outcome = asyncio.run(loop.run_loop("anything", get_skill("admissions")))
     assert outcome.text == loop.NO_MODEL_MESSAGE
     assert not outcome.degraded
+
+
+def test_model_written_provenance_is_stripped():
+    """Only the renderer writes "How I got this"; a model copy can name a tool never run."""
+    from app.agent.loop import _strip_model_provenance
+    text = ("693 admissions this season.\n\n"
+            "How I got this: get_conversion_trend with region=\"South\"\n"
+            "**How I got this:** metric conversion_trend; scope South region")
+    assert _strip_model_provenance(text) == "693 admissions this season."
+
+
+def test_tool_choice_is_passed_through():
+    from app.agent.llm import _options
+    tools = [{"type": "function", "function": {"name": "x", "parameters": {}}}]
+    assert _options(tools=tools, json_mode=False, tool_choice="required")["tool_choice"] == "required"
+    assert _options(tools=tools, json_mode=False)["tool_choice"] == "auto"
+    assert "tool_choice" not in _options(tools=None, json_mode=False, tool_choice="required")
