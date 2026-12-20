@@ -11,7 +11,7 @@ from typing import Any, Sequence
 from ..core.database import execute, scalar
 from ..data import availability
 from ..data.reference_date import reference_date
-from ..data.schema import TABLE_TARGETS
+from ..data.schema import TABLE_MONTHLY_TARGETS, TABLE_TARGETS
 from .filters import Scope, describe_filters
 from .result import Provenance, ToolResult
 
@@ -81,19 +81,21 @@ def provenance(metric: str, tables: Sequence[str], clauses: Sequence[str],
 
 
 def target_lookup(column: str, scope: Scope, aggregate: str = "SUM") -> float | None:
-    """Look up a target for a scope, or None when targets are not loaded.
+    """Look up a target for a scope, or None when that target is not loaded.
 
-    Counts aggregate with SUM across a region; ARPU is a per-student rate and
-    aggregates with AVG.
+    Year-to-date targets (reg, adm, retention) come from the Summary tab and this
+    month's from BH INPUT; whichever loaded table carries the column answers. A scope
+    with no target row, or only blank targets, yields None rather than zero, so an
+    achievement percentage is never computed against a target nobody set.
     """
-    if not availability.is_available(TABLE_TARGETS):
-        return None
     from ..core.database import table_columns
-    if column not in table_columns(TABLE_TARGETS):
-        return None
-    sql = f"SELECT {aggregate}({column}) FROM {TABLE_TARGETS}{_where(scope.clauses)}"
-    value = scalar(sql, scope.params)
-    return float(value) if value is not None else None
+    for table in (TABLE_TARGETS, TABLE_MONTHLY_TARGETS):
+        if not availability.is_available(table) or column not in table_columns(table):
+            continue
+        sql = f"SELECT {aggregate}({column}) FROM {table}{_where(scope.clauses)}"
+        value = scalar(sql, scope.params)
+        return float(value) if value is not None else None
+    return None
 
 
 def fmt_int(value: float | int | None) -> str:

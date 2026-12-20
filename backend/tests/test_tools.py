@@ -1,9 +1,9 @@
 """Tool-layer contracts.
 
 The important test here is the thin-wrapper check: business thresholds must be declared
-once, in analytics/filters.py, because the workbook deliberately uses `> 3498` for some
-metrics and `>= 3498` for others. A copy of that literal inside a tool wrapper is a
-second source of truth that will drift.
+once, in analytics/filters.py, so the workbook's rules stay auditable in one place. A
+copy of a threshold literal inside a tool wrapper is a second source of truth that will
+drift.
 """
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def test_wrappers_never_touch_the_database():
 
 
 def test_registry_size_and_uniqueness():
-    assert len(REGISTRY) == 28
+    assert len(REGISTRY) == 36
     assert len(set(REGISTRY)) == len(REGISTRY)
 
 

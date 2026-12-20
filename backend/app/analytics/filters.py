@@ -1,11 +1,14 @@
 """Shared SQL predicates, declared exactly once.
 
-Every threshold and status test in the workbook lives here, with the cell it came
-from. This file is the reason business logic is not written inline in the tool
-functions: the workbook deliberately uses BOTH `> 3498` and `>= 3498` depending on
-the metric, and that distinction is only auditable if the two live side by side.
+Every status test the workbook uses lives here, with the formula it came from. Business
+logic is not written inline in the tool functions: the sheet applies slightly different
+filter sets to different metrics, and that is only auditable if they sit side by side.
 
-Source: Business_Logic_Report_DETAILED.pdf.
+Source: the "South AP&TS Report" workbook (Summary, BH INPUT, Autopay, Stream_Wise_Data,
+Discount, Working and comparison tabs). Column letters are the AY tab's.
+
+COUNTIFS compares text case-insensitively and treats a blank cell as matching any "<>x"
+test, so every predicate here is written case-insensitively and NULL-safe.
 """
 from __future__ import annotations
 
@@ -15,62 +18,67 @@ from typing import Any
 from ..data import registry
 from ..data.schema import CLASSWISE_TOKENS
 
-# ---------- the 3,498 threshold (Rule 1) ----------
-# Below this a payment is a token booking, not an admission. Which comparison a
-# metric uses is not interchangeable; it is copied from that metric's own formula.
-CONFIRMED_AMOUNT = 3498
-# Registration / monthly / DOD / ARPU / loan eligibility: L:L > 3498
-CONFIRMED_STRICT = "fees_paid > 3498"
-# 1st EMI, auto-pay, class-wise breakdown: L:L >= 3498
-CONFIRMED_INCL = "fees_paid >= 3498"
+# ---------- the registration base (Summary!C2) ----------
+# AM:AM <> "*Less*" — enrollment status is not "Less than Registration".
+NOT_LESS = "COALESCE(enrollment_status, '') NOT ILIKE '%less%'"
+# AI:AI = FALSE
+NOT_FREE = "free_admission = FALSE"
+# A registration, in every tab that counts one.
+REGISTERED = [NOT_LESS, NOT_FREE]
 
-# ---------- status filters (Rules 2 and 3) ----------
-NOT_FREE = "free_admission = FALSE"          # Q:Q = FALSE
-ACTIVE = "status = 'Active'"                 # P:P = 'Active'
+# ---------- admission (Summary!F2) ----------
+# AM:AM = "Admission". Note: not combined with NOT_LESS in the sheet; "Admission" can
+# never contain "less", so the two are equivalent.
+ADMITTED = "lower(COALESCE(enrollment_status, '')) = 'admission'"
 
-# ---------- payment milestone (Rule 4) ----------
-# N:N <> "*token*". A substring test, not equality: three observed values contain
-# "Token" ("Token Only", "Less than Token", "Paid btw Token & 1st EMI") and the
-# workbook's wildcard excludes all three.
-NOT_TOKEN = "COALESCE(newpayment_checks, '') NOT ILIKE '%token%'"
-IS_TOKEN = "COALESCE(newpayment_checks, '') ILIKE '%token%'"
-NOT_FIRST_EMI = "COALESCE(newpayment_checks, '') <> '1st EMI Paid'"   # Finance M2
-FULLY_PAID = "newpayment_checks = 'Total Paid'"                        # Daily_tracker G3 part 1
-FOURTH_EMI = "newpayment_checks = '4th EMI Paid'"                      # Daily_tracker G3 part 2
+# ---------- retention (Summary!I2, read from LAST year's tab) ----------
+# AY26!AR:AR = "Retained" — last year's student re-enrolled this year.
+RETAINED = "lower(COALESCE(retained_status, '')) = 'retained'"
 
-# ---------- form status ----------
-CANCELLED = "form_status = 'Admission Cancelled'"                       # Cancelled D2
-NOT_CANCELLED = "COALESCE(form_status, '') <> 'Admission Cancelled'"    # S:S <> 'Admission Cancelled'
+# ---------- payment mode (Summary!N2, O2, P2) ----------
+_EP = "lower(COALESCE(ep_status, ''))"
+# N2: ENACH + FlexiPay_Completed.
+AUTOPAY = f"{_EP} IN ('enach', 'flexipay_completed')"
+# O2: LOAN + READY_FOR_DISBURSAL.
+LOAN = f"{_EP} IN ('loan', 'ready_for_disbursal')"
+# P2: none of those four, and fully paid.
+LUMPSUM = (f"{_EP} NOT IN ('loan', 'ready_for_disbursal', 'enach', 'flexipay_completed') "
+           "AND lower(COALESCE(newpayment_checks, '')) = 'total paid'")
+# Autopay!C2: the Autopay tab counts ENACH alone, not FlexiPay.
+ENACH = f"{_EP} = 'enach'"
+# Stream_Wise_Data!N4 "LOAN/ENACH": any payment mode that is not cancelled.
+FINANCED = f"{_EP} <> '' AND {_EP} NOT LIKE '%cancelled%'"
 
-# ---------- eligibility (Finance H2 / J2) ----------
-LOAN_ELIGIBLE = "eligibility_status = 'Eligible'"
-LOAN_NOT_ELIGIBLE = "eligibility_status ILIKE '%not eligible%'"
+# ---------- payment milestone (newpayment_checks, U:U) ----------
+# U:U <> "*Token*". A substring test: "Token Only", "Less than Token" and "Paid btw
+# Token & 1st EMI" all contain it.
+_PAY = "lower(COALESCE(newpayment_checks, ''))"
+PAST_TOKEN = f"{_PAY} NOT LIKE '%token%'"            # Summary!D101 "1st EMI and above"
+PAST_1ST_EMI = f"{_PAY} <> '1st emi paid'"           # Summary!E154
+PAST_2ND_EMI = f"{_PAY} <> '2nd emi paid'"           # Summary!G154
+PAST_3RD_EMI = f"{_PAY} <> '3rd emi paid'"           # Summary!J154
+TOTAL_PAID = f"{_PAY} = 'total paid'"
 
-# ---------- auto-pay (Finance F2) ----------
-# R:R <> "" AND R:R <> "*Disbural*" AND R:R <> "*Cancel*".
-# "Disbural" is the workbook's own spelling. The live data spells the equivalent
-# state "READY_FOR_DISBURSAL", which that wildcard does not match, so those rows
-# count as auto-pay here exactly as they do in the sheet. Reproducing the sheet is
-# the goal; changing the pattern would silently change the published number.
-AUTOPAY = ("COALESCE(ep_status, '') <> '' "
-           "AND ep_status NOT ILIKE '%disbural%' "
-           "AND ep_status NOT ILIKE '%cancel%'")
+# ---------- form, eligibility, batch ----------
+CANCELLED = "lower(COALESCE(form_status, '')) = 'admission cancelled'"   # Summary!R2
+ELIGIBLE = "lower(COALESCE(eligibility_status, '')) = 'eligible'"      # Summary!S2
+# Summary!G101..I101 match "*Incomplete Form*", "*Fee Pending*", "*Both*".
+INCOMPLETE_FORM = "COALESCE(eligibility_status, '') ILIKE '%incomplete form%'"
+FEE_PENDING = "COALESCE(eligibility_status, '') ILIKE '%fee pending%'"
+BOTH_PENDING = "COALESCE(eligibility_status, '') ILIKE '%both%'"
+BATCH_ALLOTTED = "lower(COALESCE(batch, '')) <> 'no batch'"            # Summary!U2
+NO_BATCH = "lower(COALESCE(batch, '')) = 'no batch'"                   # Summary!L101
 
-# ---------- ARPU (Finance D68) ----------
-# U:U = "yes". Stored as "Yes"/"No", so the comparison is case-insensitive.
-ARPU_CHECKED = "lower(COALESCE(arpu_check, '')) = 'yes'"
-
-# ---------- seniority (Daily_tracker G3) ----------
-SENIOR = "enrolled_years > 1"                # G:G > 1
-
-# ---------- Finance Dump specific (Finance L2) ----------
-# Different column positions to the RD dumps, same normalised names.
-REGULAR_SCHEME_FALSE = "vp_ps_regular_schemes = FALSE"   # T:T = FALSE
-HAS_BATCH = "COALESCE(batch, '') <> 'No Batch'"          # D:D <> 'No Batch'
-
-# The confirmed-registration base used as the denominator across Finance,
-# Daily_tracker and Admission Cancelled.
-CONFIRMED_BASE = [CONFIRMED_STRICT, NOT_FREE, ACTIVE]
+# ---------- other ----------
+ARPU_CHECKED = "lower(COALESCE(arpu_check, '')) = 'yes'"               # AK:AK = "Yes"
+SENIOR = "enrolled_years > 1"                                          # Summary!B175
+ACTIVE = "lower(COALESCE(status, '')) = 'active'"                       # Working!C2
+# Retention schemes carry "- R" in the scheme name. Summary!B256 (class-wise fresh)
+# tests "contains"; the comparison tab tests "ends with". Both are kept, named apart.
+FRESH_SCHEME = "COALESCE(newscheme, '') NOT ILIKE '%- r%'"
+FRESH_SCHEME_SUFFIX = "COALESCE(newscheme, '') NOT ILIKE '%- r'"
+# Summary!C128: walk-in conversion counts only registrations paid above 3,499.
+PAID_OVER_3499 = "fees_paid > 3499"
 
 
 @dataclass
@@ -240,34 +248,43 @@ def resolve_classes(classes: list[str] | None) -> ClassFilter:
         return ClassFilter(clarification=(
             f"None of {classes} matched a tracked class. Valid classes: {valid}."))
 
-    ors = " OR ".join("class_course ILIKE ?" for _ in tokens)
+    placeholders = ", ".join("?" for _ in tokens)
     return ClassFilter(
         tokens=tokens,
-        clauses=[f"({ors})"],
-        params=[f"%{token}%" for _, token in tokens],
+        clauses=[f"lower(class_course) IN ({placeholders})"],
+        params=[token.lower() for _, token in tokens],
         requested=True)
 
 
 def describe_filters(clauses: list[str]) -> list[str]:
     """Human-readable filter list for provenance."""
     friendly = {
-        CONFIRMED_STRICT: "fees paid > 3,498",
-        CONFIRMED_INCL: "fees paid >= 3,498",
+        NOT_LESS: "excluding 'Less than Registration'",
         NOT_FREE: "excluding free admissions",
-        ACTIVE: "active students only",
-        NOT_TOKEN: "excluding token-only payments",
-        IS_TOKEN: "token-only payments",
-        NOT_FIRST_EMI: "beyond 1st EMI",
-        FULLY_PAID: "payment status 'Total Paid'",
-        FOURTH_EMI: "payment status '4th EMI Paid'",
+        ADMITTED: "enrollment status 'Admission'",
+        RETAINED: "retained into this year",
+        AUTOPAY: "payment mode ENACH or FlexiPay",
+        LOAN: "payment mode loan",
+        LUMPSUM: "fully paid without loan or auto-pay",
+        ENACH: "payment mode ENACH",
+        FINANCED: "loan or auto-pay mode, not cancelled",
+        PAST_TOKEN: "paid beyond token (1st EMI and above)",
+        PAST_1ST_EMI: "beyond 1st EMI",
+        PAST_2ND_EMI: "beyond 2nd EMI",
+        PAST_3RD_EMI: "beyond 3rd EMI",
+        TOTAL_PAID: "payment status 'Total Paid'",
         CANCELLED: "form status 'Admission Cancelled'",
-        NOT_CANCELLED: "excluding cancelled admissions",
-        LOAN_ELIGIBLE: "loan eligibility 'Eligible'",
-        LOAN_NOT_ELIGIBLE: "loan eligibility 'Not Eligible'",
-        AUTOPAY: "active auto-pay mandate",
+        ELIGIBLE: "eligibility 'Eligible'",
+        INCOMPLETE_FORM: "not eligible: incomplete form",
+        FEE_PENDING: "not eligible: fee pending",
+        BOTH_PENDING: "not eligible: fee and form",
+        BATCH_ALLOTTED: "batch allotted",
+        NO_BATCH: "no batch allotted",
         ARPU_CHECKED: "ARPU-validated rows only",
         SENIOR: "enrolled more than 1 year",
-        REGULAR_SCHEME_FALSE: "excluding regular schemes",
-        HAS_BATCH: "batch assigned",
+        ACTIVE: "active students only",
+        FRESH_SCHEME: "fresh schemes only (no '- R' retention scheme)",
+        FRESH_SCHEME_SUFFIX: "fresh schemes only (no '- R' retention scheme)",
+        PAID_OVER_3499: "fees paid > 3,499",
     }
     return [friendly.get(c, c) for c in clauses]

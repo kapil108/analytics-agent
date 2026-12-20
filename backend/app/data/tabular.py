@@ -22,7 +22,8 @@ from decimal import Decimal
 from typing import Any, Iterable, Sequence
 
 from ..core import database
-from .schema import (BOOLEAN, DATE, DOUBLE, IDENTIFIER, INTEGER, REQUIRED_COLUMNS,
+from .schema import (BOOLEAN, DATE, DOUBLE, IDENTIFIER, INTEGER, REGIONS_CENTERS,
+                     REQUIRED_COLUMNS, STOP_AT_BLANK, UNMAPPED_REGION, canonical_column,
                      column_type, normalize_header)
 
 log = logging.getLogger(__name__)
@@ -76,7 +77,7 @@ def resolve_columns(table: str, header: Sequence[object]) -> list[str]:
     names: list[str] = []
     seen: dict[str, int] = {}
     for cell in header:
-        name = normalize_header(cell)
+        name = canonical_column(table, normalize_header(cell))
         if not name:
             names.append("")
             continue
@@ -87,6 +88,39 @@ def resolve_columns(table: str, header: Sequence[object]) -> list[str]:
             seen[name] = 0
         names.append(name)
     return names
+
+
+def _region_expr() -> str:
+    """SQL deriving region from center, for tabs that do not carry a region column.
+
+    The AY dumps and the target dashboards name only the center. Matching is
+    case-insensitive because the dashboards are hand-typed ("pondicherry Vidyapeeth").
+    """
+    whens = " ".join(
+        f"WHEN {_sql_literal(center.lower())} THEN {_sql_literal(region)}"
+        for region, centers in REGIONS_CENTERS.items() for center in centers)
+    return (f'CASE lower(trim("center")) {whens} '
+            f"ELSE {_sql_literal(UNMAPPED_REGION)} END")
+
+
+def _until_blank(windows: Iterable[RowWindow], index: int) -> Iterable[RowWindow]:
+    """Stop at the first row whose key cell is blank or a TOTAL line.
+
+    The target tabs are dashboards: one table of centers ends at its TOTAL row, and
+    unrelated sections with their own headers follow below it.
+    """
+    for window in windows:
+        kept: list[Sequence[Any]] = []
+        for row in window:
+            cell = row[index] if index < len(row) else None
+            text = "" if cell is None else str(cell).strip()
+            if not text or text.lower() == "total":
+                if kept:
+                    yield kept
+                return
+            kept.append(row)
+        if kept:
+            yield kept
 
 
 def _check_required(table: str, columns: Sequence[str]) -> None:
@@ -156,12 +190,17 @@ def load_table(table: str, header: Sequence[object], windows: Iterable[RowWindow
     kept = [(i, n) for i, n in enumerate(names) if n]
     if not kept:
         raise SchemaError(f"{table}: source tab has no usable header row")
-    _check_required(table, [n for _, n in kept])
+    columns = [n for _, n in kept]
+    indices = [i for i, _ in kept]
+    derive_region = "region" not in columns and "center" in columns
+    _check_required(table, [*columns, *(["region"] if derive_region else [])])
+
+    stop_column = STOP_AT_BLANK.get(table)
+    if stop_column:
+        windows = _until_blank(windows, names.index(stop_column))
 
     raw = f"{table}__raw"
     staging = f"{table}__staging"
-    columns = [n for _, n in kept]
-    indices = [i for i, _ in kept]
 
     fd, csv_path = tempfile.mkstemp(prefix=f"{table}__", suffix=".csv")
     os.close(fd)
@@ -179,12 +218,23 @@ def load_table(table: str, header: Sequence[object], windows: Iterable[RowWindow
             "all_varchar=true, header=true, delim=',', quote='\"', escape='\"')")
 
         select = ", ".join(f'{_cast_expr(table, c)} AS "{c}"' for c in columns)
+        if derive_region:
+            select = f'{_region_expr()} AS "region", {select}'
         database.write(f'CREATE TABLE "{staging}" AS SELECT {select} FROM "{raw}"')
         database.swap_staging(table, staging)
         database.write(f'DROP TABLE IF EXISTS "{raw}"')
     finally:
         if os.path.exists(csv_path):
             os.remove(csv_path)
+
+    if derive_region:
+        unmapped = [r[0] for r in database.execute(
+            f'SELECT DISTINCT center FROM "{table}" WHERE region = ? AND center IS NOT NULL',
+            [UNMAPPED_REGION])]
+        if unmapped:
+            log.warning("%s: no region known for center(s) %s; loaded under %r. Add them "
+                        "to REGIONS_CENTERS in app/data/schema.py", table,
+                        ", ".join(unmapped), UNMAPPED_REGION)
 
     log.info("Loaded %s rows into %s", total, table)
     return total

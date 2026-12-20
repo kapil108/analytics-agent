@@ -36,7 +36,7 @@ def test_registrations_are_positive():
 
 
 def test_month_to_date_cannot_exceed_all_time():
-    assert value(admissions.monthly_admissions()) <= value(admissions.fresh_registrations())
+    assert value(admissions.monthly_registrations()) <= value(admissions.fresh_registrations())
 
 
 def test_center_scope_narrows_the_count():
@@ -62,8 +62,9 @@ def test_classwise_parts_sum_to_the_whole():
 
 
 @pytest.mark.parametrize("factory", [
-    finance.first_emi, finance.autopay, finance.loan_eligibility, finance.second_emi,
-    retention.senior_retention_pct, cancellations.cancellations,
+    finance.first_emi, finance.autopay, finance.eligibility, finance.payment_modes,
+    finance.enach_penetration, retention.retention, admissions.admissions_done,
+    cancellations.cancellations,
 ])
 def test_ratios_stay_fractions_between_zero_and_one(factory):
     """The workbook stores IFERROR(a/b) fractions; a 0..100 value would render as 8300%."""
@@ -76,7 +77,10 @@ def test_ratios_stay_fractions_between_zero_and_one(factory):
               if (k in ratio_keys or k.endswith("_pct")) and isinstance(v, (int, float))}
     assert ratios, f"{result.metric} reports no ratio"
     for key, ratio in ratios.items():
-        assert 0.0 <= ratio <= 1.0, f"{result.metric}.{key} = {ratio}"
+        # Achievement against a target may legitimately pass 100%; it must still be a
+        # fraction (1.1), never a percentage (110).
+        upper = 10.0 if key.startswith("achieved") else 1.0
+        assert 0.0 <= ratio <= upper, f"{result.metric}.{key} = {ratio}"
 
 
 def test_ratio_matches_its_own_numerator_and_denominator():
@@ -87,11 +91,17 @@ def test_ratio_matches_its_own_numerator_and_denominator():
         assert abs(result.values["rate"] - expected) < 1e-9, result.metric
 
 
-def test_second_emi_gap_is_consistent():
-    result = finance.second_emi()
-    if not result.ok:
-        pytest.skip(result.unavailable_reason or "finance dump not loaded")
-    assert result.values["delta"] == result.values["base"] - result.values["paid"]
+def test_emi_funnel_never_widens():
+    """Each stage counts students past the previous milestone, so it can only shrink."""
+    for seniors in (False, True):
+        result = finance.emi_funnel(seniors_only=seniors)
+        assert result.ok
+        v = result.values
+        assert v["first_emi"] >= v["second_emi"] >= v["third_emi"] >= v["beyond_third"]
+
+
+def test_admissions_are_a_subset_of_registrations():
+    assert value(admissions.admissions_done()) <= value(admissions.fresh_registrations())
 
 
 def test_arpu_is_plausible():
@@ -100,17 +110,17 @@ def test_arpu_is_plausible():
     assert 0 < value(result) < 10_000_000
 
 
-def test_revenue_crores_follows_from_arpu_and_students():
-    result = revenue.arpu()
+def test_payment_modes_add_up():
+    result = finance.payment_modes()
     assert result.ok
-    expected = result.values["value"] * result.values["students"] / 1e7
-    assert abs(result.values["revenue_crores"] - expected) < 0.02
+    v = result.values
+    assert v["value"] == v["autopay"] + v["loan"] + v["lumpsum"]
 
 
 def test_unavailable_metrics_explain_themselves():
     """A missing source must produce a reason, never a zero that reads as a real figure."""
-    for result in (finance.second_emi(), retention.senior_retention(),
-                   revenue.revenue_estimate()):
+    for result in (finance.emi_funnel(), retention.retention(),
+                   admissions.yoy_comparison(), admissions.walkin_conversion()):
         if not result.ok:
             assert result.unavailable_reason or result.clarification
 
@@ -147,11 +157,11 @@ def test_ambiguous_center_offers_candidates():
 def test_golden_values():
     lookup = {
         "fresh_registrations": lambda scope: admissions.fresh_registrations(center=scope),
-        "monthly_admissions": lambda scope: admissions.monthly_admissions(center=scope),
+        "monthly_registrations": lambda scope: admissions.monthly_registrations(center=scope),
         "first_emi": lambda scope: finance.first_emi(center=scope),
         "autopay": lambda scope: finance.autopay(center=scope),
-        "second_emi": lambda scope: finance.second_emi(center=scope),
-        "senior_retention": lambda scope: retention.senior_retention(center=scope),
+        "admissions_done": lambda scope: admissions.admissions_done(center=scope),
+        "retention": lambda scope: retention.retention(center=scope),
         "cancellations": lambda scope: cancellations.cancellations(center=scope),
         "arpu": lambda scope: revenue.arpu(center=scope),
     }

@@ -2,25 +2,22 @@
 from __future__ import annotations
 
 from ..core.database import execute
-from ..data.schema import TABLE_RD26
+from ..data.schema import TABLE_CURRENT
 from . import admissions
-from .filters import CANCELLED, Scope, resolve_scope
+from .filters import CANCELLED, REGISTERED, Scope, resolve_scope
 from .query import count_rows, fmt_int, fmt_pct, pct, provenance, require
 from .result import ChartSpec, ToolResult
 
-# D2 = COUNTIFS(RD26_DUMP!F:F, B2, RD26_DUMP!S:S, "Admission Cancelled").
-# Center only. Unlike every other metric it does NOT filter free admissions, active
-# status or the fee threshold — the PDF flags this explicitly. The denominator C2
-# does apply all three, so the rate mixes two populations. That is what the sheet
-# publishes, and parity with the sheet is the requirement.
-_NOTE = ("cancellation count applies no free/active/fee filters, matching the sheet; "
-         "the registration denominator does apply them")
+# Summary!R2 = COUNTIFS(center, AM <> "*Less*", AI = FALSE, L = "Admission Cancelled").
+# Cancelled registrations, over the same registration base as every other rate.
+_CANCELLED = [*REGISTERED, CANCELLED]
+_NOTE = "cancelled registrations over all registrations (Summary!R2 / C2)"
 
 
 def cancellations(center: str | None = None, region: str | None = None) -> ToolResult:
-    """Cancelled admissions and churn rate. Admission Cancelled C2, D2, E2."""
+    """Cancelled registrations and churn rate. Summary!R2 over Summary!C2."""
     metric = "cancellations"
-    blocked = require(metric, TABLE_RD26)
+    blocked = require(metric, TABLE_CURRENT)
     if blocked:
         return blocked
     scope = resolve_scope(center, region)
@@ -28,18 +25,18 @@ def cancellations(center: str | None = None, region: str | None = None) -> ToolR
         return ToolResult.needs_clarification(
             metric, scope.clarification or "", scope.candidates)
 
-    clauses = [*scope.clauses, CANCELLED]
-    value = count_rows(TABLE_RD26, clauses, scope.params)
-    base = admissions.confirmed_count(scope)
+    clauses = [*scope.clauses, *_CANCELLED]
+    value = count_rows(TABLE_CURRENT, clauses, scope.params)
+    base = admissions.registration_count(scope)
     rate = pct(value, base)
 
     return ToolResult(
         metric=metric,
         summary=(f"{fmt_int(value)} cancelled admissions at {scope.describe()} against "
-                 f"{fmt_int(base)} confirmed registrations — a churn rate of "
+                 f"{fmt_int(base)} registrations — a churn rate of "
                  f"{fmt_pct(rate)}."),
         values={"value": value, "base": base, "rate": rate, "scope": scope.describe()},
-        provenance=provenance(metric, [TABLE_RD26], clauses, scope, row_count=value,
+        provenance=provenance(metric, [TABLE_CURRENT], clauses, scope, row_count=value,
                               notes=[_NOTE]),
     )
 
@@ -47,7 +44,7 @@ def cancellations(center: str | None = None, region: str | None = None) -> ToolR
 def cancellations_by_center(region: str | None = None, limit: int = 15) -> ToolResult:
     """Cancellations per center, highest churn first."""
     metric = "cancellations_by_center"
-    blocked = require(metric, TABLE_RD26)
+    blocked = require(metric, TABLE_CURRENT)
     if blocked:
         return blocked
 
@@ -62,15 +59,14 @@ def cancellations_by_center(region: str | None = None, limit: int = 15) -> ToolR
         scope_clauses = list(scope.clauses)
         params = list(scope.params)
 
-    from .filters import ACTIVE, CONFIRMED_STRICT, NOT_FREE
-    base_where = " AND ".join([*scope_clauses, CONFIRMED_STRICT, NOT_FREE, ACTIVE])
-    cancel_where = " AND ".join([*scope_clauses, CANCELLED])
+    base_where = " AND ".join([*scope_clauses, *REGISTERED])
+    cancel_where = " AND ".join([*scope_clauses, *_CANCELLED])
 
     base_rows = {r[0]: int(r[1]) for r in execute(
-        f"SELECT center, COUNT(*) FROM {TABLE_RD26} WHERE {base_where} GROUP BY center",
+        f"SELECT center, COUNT(*) FROM {TABLE_CURRENT} WHERE {base_where} GROUP BY center",
         params)}
     cancel_rows = {r[0]: int(r[1]) for r in execute(
-        f"SELECT center, COUNT(*) FROM {TABLE_RD26} WHERE {cancel_where} GROUP BY center",
+        f"SELECT center, COUNT(*) FROM {TABLE_CURRENT} WHERE {cancel_where} GROUP BY center",
         params)}
 
     table: list[list[object]] = []
@@ -95,6 +91,6 @@ def cancellations_by_center(region: str | None = None, limit: int = 15) -> ToolR
         rows=top,
         chart=ChartSpec(kind="bar", x="Center", y=["Churn %"],
                         title=f"Churn rate by center — {scope.describe()}"),
-        provenance=provenance(metric, [TABLE_RD26], [CANCELLED], scope,
+        provenance=provenance(metric, [TABLE_CURRENT], _CANCELLED, scope,
                               row_count=len(table), notes=[_NOTE]),
     )

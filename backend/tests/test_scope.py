@@ -128,21 +128,21 @@ def test_month_offset_crosses_a_year_boundary():
 
 def test_months_back_zero_is_the_reference_month():
     ref = reference_date()
-    result = admissions.monthly_admissions(months_back=0)
+    result = admissions.monthly_registrations(months_back=0)
     assert result.values["month"] == month_bounds(ref)[0].strftime("%B %Y")
 
 
 def test_months_back_one_reports_the_previous_month():
     ref = reference_date()
-    result = admissions.monthly_admissions(months_back=1)
+    result = admissions.monthly_registrations(months_back=1)
     expected = month_offset(ref, 1)[0].strftime("%B %Y")
     assert result.values["month"] == expected
 
 
 def test_months_back_windows_do_not_overlap():
     """Adjacent months sharing a row would double-count it in any month-on-month answer."""
-    this_month = admissions.monthly_admissions(region="Maharashtra", months_back=0)
-    last_month = admissions.monthly_admissions(region="Maharashtra", months_back=1)
+    this_month = admissions.monthly_registrations(region="Maharashtra", months_back=0)
+    last_month = admissions.monthly_registrations(region="Maharashtra", months_back=1)
     assert this_month.values["month"] != last_month.values["month"]
     trend = admissions.monthly_trend(region="Maharashtra", months=2)
     by_month = {row[0]: row[1] for row in trend.rows}
@@ -153,7 +153,7 @@ def test_months_back_windows_do_not_overlap():
 
 def test_a_past_month_has_no_target():
     """Targets are set for the current month; showing one against May would be a lie."""
-    assert admissions.monthly_admissions(months_back=3).values["target"] is None
+    assert admissions.monthly_registrations(months_back=3).values["target"] is None
 
 
 # ---------- class filters ----------
@@ -182,8 +182,8 @@ def test_class_filtered_counts_sum_to_the_classwise_breakdown():
 
 @pytest.mark.parametrize("fn", [
     admissions.fresh_registrations,
-    admissions.monthly_admissions,
-    admissions.dod_admissions,
+    admissions.monthly_registrations,
+    admissions.dod_registrations,
     admissions.monthly_trend,
 ])
 def test_every_volume_metric_accepts_classes(fn):

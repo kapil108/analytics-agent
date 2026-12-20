@@ -1,6 +1,6 @@
 """DuckDB connection management for the analytics tables.
 
-This file holds ONLY ingested analytics data (rd26, rd25, finance_dump, targets)
+This file holds ONLY ingested analytics data (current_year, last_year, finance_dump, targets)
 and is rebuilt wholesale by each refresh. Application state lives in core.appdb.
 
 Two connections are maintained:
@@ -15,6 +15,7 @@ import logging
 import threading
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, Iterator, Sequence
 
 import duckdb
@@ -175,8 +176,38 @@ def _table_exists_unlocked(conn: duckdb.DuckDBPyConnection, table: str) -> bool:
 
 # ---------- read-only snapshot ----------
 
+def _snapshot_file() -> Path:
+    return settings.duckdb_file.with_name(settings.duckdb_file.stem + ".readonly.duckdb")
+
+
+def _write_snapshot() -> Path:
+    """Copy every main-schema table into a separate snapshot file.
+
+    The explorer cannot attach the live analytics file: on Windows DuckDB refuses a
+    second handle on a file this process already holds open read-write ("File is
+    already open"). A snapshot is a different file, so attaching it read-only works on
+    every platform, and the data is small enough to copy on each refresh.
+    """
+    snap = _snapshot_file()
+    conn = get_conn()
+    with _lock:
+        snap.unlink(missing_ok=True)
+        conn.execute(f"ATTACH '{snap}' AS _snapshot_build")
+        try:
+            tables = [r[0] for r in conn.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_catalog = current_database() AND table_schema = 'main'"
+            ).fetchall()]
+            for table in tables:
+                conn.execute(f'CREATE TABLE _snapshot_build."{table}" AS '
+                             f'SELECT * FROM main."{table}"')
+        finally:
+            conn.execute("DETACH _snapshot_build")
+    return snap
+
+
 def _open_readonly() -> duckdb.DuckDBPyConnection:
-    """Build a fresh in-memory connection with the analytics file attached read-only.
+    """Build a fresh in-memory connection with a snapshot of the data attached read-only.
 
     `enable_external_access=false` is what actually stops COPY ... TO, read_csv and
     read_parquet from touching the filesystem — READ_ONLY alone does not. It has to
@@ -185,9 +216,10 @@ def _open_readonly() -> duckdb.DuckDBPyConnection:
     cannot be refreshed with DETACH/ATTACH, so a stale snapshot is replaced by
     building a whole new connection.
     """
+    snap = _write_snapshot()
     conn = duckdb.connect(":memory:")
-    conn.execute(f"ATTACH '{settings.duckdb_file}' AS {RO_SCHEMA} (READ_ONLY)")
-    # So user SQL can say `FROM rd26` without qualifying the schema.
+    conn.execute(f"ATTACH '{snap}' AS {RO_SCHEMA} (READ_ONLY)")
+    # So user SQL can say `FROM current_year` without qualifying the schema.
     conn.execute(f"USE {RO_SCHEMA}")
     conn.execute("SET enable_external_access=false")
     return conn
@@ -206,7 +238,9 @@ def readonly_conn() -> Iterator[duckdb.DuckDBPyConnection]:
     with _ro_lock:
         if _ro_conn is None or _ro_generation != _generation:
             if _ro_conn is not None:
+                # Release the snapshot file before it is rewritten.
                 _ro_conn.close()
+                _ro_conn = None
             _ro_conn = _open_readonly()
             _ro_generation = _generation
         yield _ro_conn

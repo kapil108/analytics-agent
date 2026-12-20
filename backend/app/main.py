@@ -26,7 +26,7 @@ from .core import migrate, security
 from .core.config import settings
 from .core.logs import bind_request, setup_logging
 from .data import availability, ingestion
-from .data.schema import TABLE_RD26
+from .data.schema import TABLE_CURRENT
 
 log = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ async def lifespan(app: FastAPI):
     migrate.migrate_app_state()
     security.bootstrap_admin()
 
-    if settings.refresh_on_startup_if_empty and not availability.is_available(TABLE_RD26):
+    if settings.refresh_on_startup_if_empty and not availability.is_available(TABLE_CURRENT):
         log.info("No admissions data loaded; running an initial refresh")
         await asyncio.to_thread(ingestion.run_refresh, "startup")
     else:

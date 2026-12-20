@@ -3,48 +3,85 @@ from __future__ import annotations
 
 from ...analytics import cancellations, finance, retention, revenue
 from ...analytics.result import ToolResult
-from .registry import (LimitParams, RegionLimitParams, RegionParams, ScopeParams, tool)
+from .registry import (ArpuBreakdownParams, DiscountParams, EmiFunnelParams,
+                       RegionLimitParams, RegionParams, ScopeParams, tool)
 
 
-# ---------- collections ----------
+# ---------- payments ----------
 
-@tool("get_first_emi",
-      "How many registered students have made a real payment beyond a booking token, "
-      "with the conversion rate. The registered-to-paying conversion metric.",
+@tool("get_payment_modes",
+      "How registrations are paying: auto-pay (ENACH or FlexiPay), loan, lump sum, and "
+      "the total with a payment mode set up, each as a share of registrations.",
       ScopeParams)
-def get_first_emi(center: str | None = None, region: str | None = None) -> ToolResult:
-    return finance.first_emi(center=center, region=region)
+def get_payment_modes(center: str | None = None, region: str | None = None) -> ToolResult:
+    return finance.payment_modes(center=center, region=region)
 
 
 @tool("get_autopay",
-      "How many students have an active auto-pay / e-mandate set up, and the "
-      "penetration rate. Use for auto-pay, ENACH, mandate or 'predictable cash flow' "
-      "questions.",
+      "How many students have auto-pay set up (ENACH or FlexiPay completed), and the "
+      "share of registrations. The 'AutoSetup done' figure.",
       ScopeParams)
 def get_autopay(center: str | None = None, region: str | None = None) -> ToolResult:
     return finance.autopay(center=center, region=region)
 
 
-@tool("get_loan_eligibility",
-      "How many students qualify for an education loan or financial aid, and how many "
-      "do not, with both rates.",
+@tool("get_enach_penetration",
+      "ENACH share of registrations overall and for registrations in the last 48 and "
+      "24 hours. Use for 'ENACH %', 'autopay penetration' or 'recent autopay' questions.",
       ScopeParams)
-def get_loan_eligibility(center: str | None = None,
-                         region: str | None = None) -> ToolResult:
-    return finance.loan_eligibility(center=center, region=region)
+def get_enach_penetration(center: str | None = None,
+                          region: str | None = None) -> ToolResult:
+    return finance.enach_penetration(center=center, region=region)
 
 
-@tool("get_second_emi",
-      "2nd-EMI collection: the eligible base, how many have paid, the collection rate "
-      "and how many still owe. The follow-up list size for the collections team.",
+@tool("get_first_emi",
+      "How many students have paid beyond the booking token (1st EMI and above), with "
+      "the share of registrations.",
       ScopeParams)
-def get_second_emi(center: str | None = None, region: str | None = None) -> ToolResult:
-    return finance.second_emi(center=center, region=region)
+def get_first_emi(center: str | None = None, region: str | None = None) -> ToolResult:
+    return finance.first_emi(center=center, region=region)
+
+
+@tool("get_emi_funnel",
+      "The EMI funnel: registrations, 1st EMI and above, 2nd EMI and above, 3rd EMI and "
+      "above, and beyond, with stage-to-stage ratios. Use for EMI collection, '2nd EMI' "
+      "or 'how many have paid' questions. seniors_only for students enrolled more than "
+      "a year.",
+      EmiFunnelParams)
+def get_emi_funnel(center: str | None = None, region: str | None = None,
+                   seniors_only: bool = False) -> ToolResult:
+    return finance.emi_funnel(center=center, region=region, seniors_only=seniors_only)
+
+
+@tool("get_eligibility",
+      "Eligibility of registrations (fee and form complete) and the reasons for not "
+      "being eligible — fee pending, incomplete form, both — plus batch allotment and "
+      "eligible students still without a batch.",
+      ScopeParams)
+def get_eligibility(center: str | None = None, region: str | None = None) -> ToolResult:
+    return finance.eligibility(center=center, region=region)
+
+
+@tool("get_fee_collection",
+      "Fees billed and collected in crores for active registrations, with the "
+      "collection percentage.",
+      ScopeParams)
+def get_fee_collection(center: str | None = None, region: str | None = None) -> ToolResult:
+    return finance.fee_collection(center=center, region=region)
+
+
+@tool("get_discount_mix",
+      "Average discount and how registrations split by concession type (Early bird, "
+      "RBH, NSAT, Retention, EBD...) or by discount-percentage band.",
+      DiscountParams)
+def get_discount_mix(center: str | None = None, region: str | None = None,
+                     by: str = "category") -> ToolResult:
+    return finance.discount_mix(center=center, region=region, by=by)
 
 
 @tool("get_finance_summary",
-      "Every finance metric for one scope in a single call: registrations, 1st EMI, "
-      "auto-pay, loan eligibility and 2nd-EMI collection. Prefer this over several "
+      "Every finance headline for one scope in a single call: registrations, EMI "
+      "progress, payment modes, eligibility and collection. Prefer this over several "
       "separate calls when the question is broad.",
       ScopeParams)
 def get_finance_summary(center: str | None = None,
@@ -54,63 +91,53 @@ def get_finance_summary(center: str | None = None,
 
 # ---------- retention ----------
 
-@tool("get_senior_retention",
-      "How many senior students from last academic year have been retained, split by "
-      "the payment stage they reached, with target and achievement.",
+@tool("get_retention",
+      "How many of last academic year's students have re-enrolled this year, against "
+      "the retention target, with the retention rate and their ARPU.",
       ScopeParams)
-def get_senior_retention(center: str | None = None,
-                         region: str | None = None) -> ToolResult:
-    return retention.senior_retention(center=center, region=region)
+def get_retention(center: str | None = None, region: str | None = None) -> ToolResult:
+    return retention.retention(center=center, region=region)
 
 
-@tool("get_senior_retention_pct",
-      "Senior retention as a percentage of the retention target.",
+@tool("get_total_achievement",
+      "Fresh admissions plus retained students against their combined target — the "
+      "sheet's 'Total Fresh Adm + Retention'.",
       ScopeParams)
-def get_senior_retention_pct(center: str | None = None,
-                             region: str | None = None) -> ToolResult:
-    return retention.senior_retention_pct(center=center, region=region)
+def get_total_achievement(center: str | None = None,
+                          region: str | None = None) -> ToolResult:
+    return retention.total_achievement(center=center, region=region)
 
 
 # ---------- revenue ----------
 
 @tool("get_arpu",
-      "Average revenue per user for a scope, with the ARPU target, the gap, the "
-      "shortfall percentage, a Profit/Loss/Threshold label and an estimated revenue "
-      "figure in crores.",
+      "Average revenue per user for a scope: across registrations and across "
+      "admissions, with the student count behind each.",
       ScopeParams)
 def get_arpu(center: str | None = None, region: str | None = None) -> ToolResult:
     return revenue.arpu(center=center, region=region)
 
 
 @tool("get_arpu_by_center",
-      "ARPU for every center, lowest first, with the student count behind each average. "
-      "Use to compare centers on per-student revenue.",
+      "ARPU for every center, lowest first, with the student count and average discount "
+      "behind each. Use to compare centers on per-student revenue.",
       RegionParams)
 def get_arpu_by_center(region: str | None = None) -> ToolResult:
     return revenue.arpu_by_center(region=region)
 
 
-@tool("get_revenue_estimate",
-      "Estimated total revenue in crores for a scope, derived from ARPU and the "
-      "student count behind it.",
-      ScopeParams)
-def get_revenue_estimate(center: str | None = None,
-                         region: str | None = None) -> ToolResult:
-    return revenue.revenue_estimate(center=center, region=region)
-
-
-@tool("get_arpu_gap_leaders",
-      "Centers ranked by how far their ARPU is below target, worst first. Use for "
-      "'which centers are underperforming on revenue' questions.",
-      LimitParams)
-def get_arpu_gap_leaders(limit: int = 10) -> ToolResult:
-    return revenue.arpu_gap_leaders(limit=limit)
+@tool("get_arpu_breakdown",
+      "ARPU split by stream (IIT-JEE, NEET, KCET, BOARD_EXAM) or by class.",
+      ArpuBreakdownParams)
+def get_arpu_breakdown(center: str | None = None, region: str | None = None,
+                       by: str = "stream") -> ToolResult:
+    return revenue.arpu_breakdown(center=center, region=region, by=by)
 
 
 # ---------- cancellations ----------
 
 @tool("get_cancellations",
-      "Cancelled admissions and the churn rate for a scope.",
+      "Cancelled registrations and the churn rate for a scope.",
       ScopeParams)
 def get_cancellations(center: str | None = None, region: str | None = None) -> ToolResult:
     return cancellations.cancellations(center=center, region=region)

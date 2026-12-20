@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from ..core import appdb, database
 from ..core.config import settings
-from .schema import ANALYTICS_TABLES, REQUIRED_COLUMNS, TABLE_LABELS, TABLE_RD26
+from .schema import ANALYTICS_TABLES, REQUIRED_COLUMNS, TABLE_LABELS, TABLE_CURRENT
 
 META_LAST_SUCCESS = "refresh_last_success"
 META_LAST_ERROR = "refresh_last_error"
@@ -169,7 +169,7 @@ def staleness_note(now: dt.datetime | None = None) -> str | None:
     """Warning text prepended to answers when the data is behind schedule."""
     success = last_success()
     if success is None:
-        if database.table_exists(TABLE_RD26):
+        if database.table_exists(TABLE_CURRENT):
             return None  # Loaded outside the audited path (e.g. tests); nothing to warn about.
         return "No data refresh has completed yet, so no figures are available."
     if not is_stale(now):

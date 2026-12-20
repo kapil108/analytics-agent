@@ -9,6 +9,7 @@ Business logic must not live in this package — see analytics/filters.py for wh
 """
 from __future__ import annotations
 
+import datetime as dt
 import logging
 from dataclasses import dataclass
 from typing import Any, Callable, Sequence, Type
@@ -178,6 +179,9 @@ class AdmissionsClasswiseParams(AdmissionsCompareParams):
     chart_kind: str | None = Field(
         None, description="Visual style for the chart: 'bar' or 'pie'. Pass 'pie' "
                           "when the user asks for a pie chart, donut chart or distribution visual.")
+    fresh_only: bool = Field(
+        False, description="True to count fresh registrations only, leaving out "
+                           "retention schemes (scheme names containing '- R').")
 
 
 class AdmissionsDailyParams(AdmissionsCompareParams):
@@ -186,6 +190,35 @@ class AdmissionsDailyParams(AdmissionsCompareParams):
 
 class AdmissionsTrendParams(AdmissionsCompareParams):
     months: int = Field(12, ge=1, le=36, description="How many months back to report.")
+
+
+class ConversionTrendParams(AdmissionsFilterParams):
+    months: int = Field(12, ge=1, le=36, description="How many months back to report.")
+
+
+class WalkinParams(ScopeParams):
+    start: dt.date | None = Field(
+        None, description="First day of the period, YYYY-MM-DD. Omit for the first day "
+                          "of the reference month.")
+    end: dt.date | None = Field(
+        None, description="Last day of the period, YYYY-MM-DD. Omit for the reference "
+                          "date.")
+
+
+class EmiFunnelParams(ScopeParams):
+    seniors_only: bool = Field(
+        False, description="True for students enrolled more than one year only (the "
+                           "sheet's '2 Year enrolled' block).")
+
+
+class DiscountParams(ScopeParams):
+    by: str = Field(
+        "category", description="'category' for concession types (Early bird, RBH, NSAT, "
+                                "Retention...) or 'band' for discount-percentage bands.")
+
+
+class ArpuBreakdownParams(ScopeParams):
+    by: str = Field("stream", description="'stream' or 'class'.")
 
 
 class AdmissionsMonthlyParams(AdmissionsFilterParams):
@@ -210,14 +243,16 @@ class LimitParams(Params):
 
 class TableParams(Params):
     table: str = Field(
-        ..., description="One of: rd26, rd25, finance_dump, targets.")
+        ..., description="One of: current_year, last_year, targets, monthly_targets, "
+                         "walkins, reregistration.")
 
 
 class MetricParams(Params):
     metric: str = Field(
         "registrations",
-        description="Metric to roll up: registrations, monthly_admissions, first_emi, "
-                    "autopay, second_emi, senior_retention, cancellations, arpu.")
+        description="Metric to roll up: registrations, admissions, "
+                    "monthly_registrations, retention, first_emi, autopay, payment_mode, "
+                    "eligible, cancellations, arpu.")
 
 
 class MetricRegionParams(MetricParams):
@@ -228,8 +263,10 @@ class MetricRegionParams(MetricParams):
 class ExploreParams(Params):
     sql: str = Field(
         ..., description="A single read-only DuckDB SELECT (or WITH ... SELECT). Tables: "
-                         "rd26, rd25, finance_dump, targets. Columns holding personal "
-                         "data (student_name, regno) cannot be referenced. Always alias "
+                         "current_year (this year's dump), last_year (last year's dump), "
+                         "targets, monthly_targets, walkins, reregistration. Columns "
+                         "holding personal data (student_name, regno, school_name, "
+                         "pin_code, name, phone_no) cannot be referenced. Always alias "
                          "computed columns to readable names.")
     limit: int | None = Field(
         None, ge=1, description="Row cap; the server applies its own maximum as well.")

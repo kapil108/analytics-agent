@@ -4,7 +4,7 @@ from __future__ import annotations
 from ...analytics import explorer, rollups
 from ...analytics.result import ToolResult
 from .registry import (ExploreParams, MetricParams, MetricRegionParams, NoParams,
-                       TableParams, tool)
+                       RegionParams, TableParams, tool)
 
 
 # ---------- roll-ups ----------
@@ -27,11 +27,13 @@ def get_center_rollup(metric: str = "registrations",
 
 
 @tool("get_target_scoreboard",
-      "Registration and monthly achievement against target for every region. Use for "
-      "'are we on track' questions.",
-      NoParams)
-def get_target_scoreboard() -> ToolResult:
-    return rollups.target_scoreboard()
+      "Every center against its targets in one table, with a TOTAL row: registrations "
+      "vs YTD target, admissions vs target, retention vs target, and admissions plus "
+      "retention vs the combined target. Use for 'are we on track', 'target vs "
+      "achievement' or 'summary' questions.",
+      RegionParams)
+def get_target_scoreboard(region: str | None = None) -> ToolResult:
+    return rollups.target_scoreboard(region=region)
 
 
 # ---------- describing the data ----------

@@ -1,13 +1,12 @@
-"""Roll-ups that mirror the sheet's subtotal and grand-total rows.
+"""Roll-ups that mirror the sheet's per-center tables and their TOTAL rows.
 
-Daily_tracker rows 5/30/34/48 are region subtotals and row 49 is their sum. Counts
-roll up by addition; ARPU is a per-student rate and rolls up by re-averaging over the
-wider population rather than by averaging the center averages.
+Counts roll up by addition; ARPU is a per-student rate and rolls up by re-averaging over
+the wider population rather than by averaging the center averages.
 """
 from __future__ import annotations
 
 from ..data import registry
-from ..data.schema import TABLE_RD26
+from ..data.schema import TABLE_CURRENT, TABLE_LAST, TABLE_TARGETS
 from . import admissions, cancellations, finance, retention, revenue
 from .query import fmt_int, pct, provenance, require
 from .result import ChartSpec, ToolResult
@@ -15,12 +14,15 @@ from .result import ChartSpec, ToolResult
 # Metrics that can be rolled up, and how.
 _METRICS = {
     "registrations": (admissions.fresh_registrations, "sum", "Registrations"),
-    "monthly_admissions": (admissions.monthly_admissions, "sum", "Admissions this month"),
+    "admissions": (admissions.admissions_done, "sum", "Admissions"),
+    "monthly_registrations": (admissions.monthly_registrations, "sum",
+                              "Registrations this month"),
     "classwise": (admissions.classwise_breakdown, "sum", "Class-wise registrations"),
-    "first_emi": (finance.first_emi, "sum", "1st EMI paid"),
-    "autopay": (finance.autopay, "sum", "Auto-pay active"),
-    "second_emi": (finance.second_emi, "sum", "2nd EMI paid"),
-    "senior_retention": (retention.senior_retention, "sum", "Seniors retained"),
+    "retention": (retention.retention, "sum", "Retained"),
+    "first_emi": (finance.first_emi, "sum", "1st EMI and above"),
+    "autopay": (finance.autopay, "sum", "Auto-pay set up"),
+    "payment_mode": (finance.payment_modes, "sum", "Payment mode set up"),
+    "eligible": (finance.eligibility, "sum", "Eligible"),
     "cancellations": (cancellations.cancellations, "sum", "Cancellations"),
     "arpu": (revenue.arpu, "rate", "ARPU"),
 }
@@ -30,16 +32,19 @@ METRIC_NAMES = tuple(_METRICS)
 
 def _resolve_metric(metric_name: str):
     key = (metric_name or "registrations").strip().lower()
-    aliases = {"admissions": "registrations", "fresh_registrations": "registrations",
-               "monthly": "monthly_admissions", "retention": "senior_retention",
-               "churn": "cancellations", "revenue": "arpu"}
+    aliases = {"fresh_registrations": "registrations", "admissions_done": "admissions",
+               "monthly": "monthly_registrations",
+               "monthly_admissions": "monthly_registrations",
+               "senior_retention": "retention", "retained": "retention",
+               "churn": "cancellations", "revenue": "arpu", "eligibility": "eligible",
+               "enach": "autopay", "payment_modes": "payment_mode"}
     return _METRICS.get(aliases.get(key, key)), aliases.get(key, key)
 
 
 def region_rollup(metric_name: str = "registrations") -> ToolResult:
     """One row per region plus a grand total. Daily_tracker rows 5/30/34/48 and 49."""
     metric = "region_rollup"
-    blocked = require(metric, TABLE_RD26)
+    blocked = require(metric, TABLE_CURRENT)
     if blocked:
         return blocked
 
@@ -91,7 +96,7 @@ def region_rollup(metric_name: str = "registrations") -> ToolResult:
         chart=ChartSpec(kind="bar", x="Region", y=[label],
                         title=f"{label} by region"),
         provenance=provenance(
-            metric, [TABLE_RD26], [], None, row_count=len(rows) - 1,
+            metric, [TABLE_CURRENT], [], None, row_count=len(rows) - 1,
             notes=[f"{label} rolled up by {'addition' if mode == 'sum' else 'weighted average'}"]
                   + problems),
     )
@@ -101,7 +106,7 @@ def center_rollup(metric_name: str = "registrations",
                   region: str | None = None) -> ToolResult:
     """One row per center, highest first, with a subtotal."""
     metric = "center_rollup"
-    blocked = require(metric, TABLE_RD26)
+    blocked = require(metric, TABLE_CURRENT)
     if blocked:
         return blocked
 
@@ -159,47 +164,92 @@ def center_rollup(metric_name: str = "registrations",
         rows=rows,
         chart=ChartSpec(kind="bar", x="Center", y=[label],
                         title=f"{label} by center — {scope_label}"),
-        provenance=provenance(metric, [TABLE_RD26], [], None, row_count=len(rows) - 1),
+        provenance=provenance(metric, [TABLE_CURRENT], [], None, row_count=len(rows) - 1),
     )
 
 
-def target_scoreboard() -> ToolResult:
-    """Registration and monthly achievement per region, against target."""
+def target_scoreboard(region: str | None = None) -> ToolResult:
+    """Every center against its targets, with a TOTAL row. Summary!A1:M18.
+
+    Registrations against the YTD target (B:D), admissions against the admission
+    target (E:G), retention against the retention target (H:J), and admissions plus
+    retention against their combined target (K:M).
+    """
     metric = "target_scoreboard"
-    blocked = require(metric, TABLE_RD26)
+    blocked = require(metric, TABLE_CURRENT)
     if blocked:
         return blocked
 
+    if region:
+        from .filters import resolve_scope
+        scope = resolve_scope(region=region)
+        if not scope.ok:
+            return ToolResult.needs_clarification(
+                metric, scope.clarification or "", scope.candidates)
+        centers = registry.centers_in_region(scope.region) if scope.region else []
+        scope_label = scope.describe()
+    else:
+        centers = registry.all_centers()
+        scope_label = "all centers"
+
     rows: list[list[object]] = []
-    for region in registry.all_regions():
-        total = admissions.fresh_registrations(region=region)
-        monthly = admissions.monthly_admissions(region=region)
-        if not total.ok:
+    sums = [0.0] * 8
+    has_target = [False] * 4
+    for center in centers:
+        reg = admissions.fresh_registrations(center=center)
+        adm = admissions.admissions_done(center=center)
+        ret = retention.retention(center=center)
+        if not reg.ok:
             continue
-        rows.append([
-            region,
-            total.values.get("value"),
-            _round(total.values.get("target")),
-            _pctstr(total.values.get("achieved_pct")),
-            monthly.values.get("value") if monthly.ok else None,
-            _round(monthly.values.get("target")) if monthly.ok else None,
-            _pctstr(monthly.values.get("achieved_pct")) if monthly.ok else None,
-        ])
+        reg_v, reg_t = reg.values.get("value"), reg.values.get("target")
+        adm_v, adm_t = adm.values.get("value"), adm.values.get("target")
+        ret_v = ret.values.get("value") if ret.ok else None
+        ret_t = ret.values.get("target") if ret.ok else None
+        tot_v = (adm_v or 0) + (ret_v or 0)
+        tot_t = None if adm_t is None and ret_t is None else (adm_t or 0) + (ret_t or 0)
+        cells = [(reg_v, reg_t), (adm_v, adm_t), (ret_v, ret_t), (tot_v, tot_t)]
+        row: list[object] = [center]
+        for i, (v, t) in enumerate(cells):
+            row += [_round(t), v, _pctstr(pct(v, t))]
+            sums[2 * i] += float(t or 0)
+            sums[2 * i + 1] += float(v or 0)
+            has_target[i] = has_target[i] or t is not None
+        rows.append(row)
 
     if not rows:
-        return ToolResult.unavailable(metric, "no regions are loaded")
-    if all(r[2] is None for r in rows):
+        return ToolResult.unavailable(metric, f"no centers loaded for {scope_label}")
+    if not any(has_target):
         return ToolResult.unavailable(
-            metric, "targets are not loaded, so achievement cannot be scored")
+            metric, "targets (the Summary tab) are not loaded, so achievement cannot be "
+                    "scored")
+
+    rows.sort(key=lambda r: -float(r[2] or 0))
+    total: list[object] = ["TOTAL"]
+    for i in range(4):
+        t = sums[2 * i] if has_target[i] else None
+        v = sums[2 * i + 1]
+        total += [_round(t), _round(v), _pctstr(pct(v, t))]
+    rows.append(total)
 
     return ToolResult(
         metric=metric,
-        summary=f"Target achievement across {len(rows)} regions.",
-        values={"regions": len(rows)},
-        columns=["Region", "Registrations", "Reg target", "Reg %",
-                 "This month", "Month target", "Month %"],
+        summary=(f"Target achievement for {len(rows) - 1} centers in {scope_label}: "
+                 f"{fmt_int(sums[1])} registrations against {fmt_int(sums[0])} "
+                 f"({_pctstr(pct(sums[1], sums[0])) or 'n/a'}), {fmt_int(sums[3])} "
+                 f"admissions against {fmt_int(sums[2])}, {fmt_int(sums[5])} retained "
+                 f"against {fmt_int(sums[4])}."),
+        values={"value": _round(sums[1]), "registrations": _round(sums[1]),
+                "reg_target": _round(sums[0]), "admissions": _round(sums[3]),
+                "adm_target": _round(sums[2]), "retained": _round(sums[5]),
+                "retention_target": _round(sums[4]), "centers": len(rows) - 1,
+                "scope": scope_label},
+        columns=["Center", "Reg target", "Registrations", "Reg %",
+                 "Adm target", "Admissions", "Adm %",
+                 "Retention target", "Retained", "Retention %",
+                 "Total target", "Adm + retention", "Total %"],
         rows=rows,
-        provenance=provenance(metric, [TABLE_RD26], [], None, row_count=len(rows)),
+        provenance=provenance(metric, [TABLE_CURRENT, TABLE_LAST, TABLE_TARGETS], [],
+                              None, row_count=len(rows) - 1),
     )
 
 

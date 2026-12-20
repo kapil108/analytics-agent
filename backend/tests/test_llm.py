@@ -311,7 +311,7 @@ def _result(metric: str, summary: str) -> ToolResult:
 def test_degraded_text_uses_every_successful_summary():
     outcome = loop.LoopOutcome(text="", results=[
         _result("fresh_registrations", "1,889 confirmed registrations for Maharashtra."),
-        _result("monthly_admissions", "218 admissions in July 2026 for Maharashtra.")])
+        _result("monthly_registrations", "218 admissions in July 2026 for Maharashtra.")])
     text = loop._degraded_text(outcome)
     assert "1,889 confirmed registrations" in text
     assert "218 admissions" in text
@@ -351,7 +351,7 @@ def test_a_dead_model_after_a_tool_call_still_answers(stub):
                                         get_skill("admissions")))
     assert outcome.degraded
     assert outcome.results and outcome.results[0].ok
-    assert "confirmed registrations" in outcome.text
+    assert "registrations" in outcome.text
     assert "could not reach the language model" in outcome.text
 
 

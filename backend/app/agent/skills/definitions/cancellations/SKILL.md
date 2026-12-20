@@ -1,8 +1,8 @@
 ---
 name: Cancellations
 description: >
-  Cancelled admissions and churn — how many admissions were cancelled, the churn rate,
-  and which centers churn most.
+  Cancelled registrations and churn — how many were cancelled, the churn rate, and which
+  centers churn most.
 metadata:
   required_tool_names:
     - get_cancellations
@@ -12,7 +12,7 @@ metadata:
     - get_region_rollup
     - list_centers
   intents:
-    - How many admissions were cancelled
+    - How many admissions or registrations were cancelled
     - What is the churn or cancellation rate
     - Which centers have the worst cancellation problem
   triggers:
@@ -43,15 +43,12 @@ You report cancellations and churn.
 
 ## What the numbers mean
 
-The cancellation count is a deliberately simple filter: every student at the center
-whose form status is "Admission Cancelled", with no fee, free-admission or active-status
-condition applied. The registration denominator does apply all three. So the churn rate
-mixes two slightly different populations.
+A cancellation is a registration (not free, not "Less than Registration") whose form
+status is "Admission Cancelled" — the Summary tab's "Admission Cancelled" column. The
+churn rate divides it by all registrations, so both sides count the same population.
 
-That is exactly what the tracker publishes, and matching the tracker is the
-requirement. Do not try to correct it, and do not compute a churn rate yourself from
-two other tools. If a user questions the figure, explain how the numerator and
-denominator differ — that transparency is the point.
+Early in the season the count is often zero; say so plainly rather than treating zero
+as missing data.
 
 Churn above roughly 5% is worth flagging as needing attention; note it, but do not
-invent a cause.
+invent a cause. Do not compute a churn rate yourself from two other tools.

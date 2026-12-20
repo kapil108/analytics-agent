@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..core.database import execute, table_exists
-from .schema import TABLE_RD26
+from .schema import TABLE_CURRENT
 
 
 @dataclass
@@ -29,18 +29,18 @@ class Resolution:
 
 
 def _distinct_centers() -> list[tuple[str, str]]:
-    if not table_exists(TABLE_RD26):
+    if not table_exists(TABLE_CURRENT):
         return []
     return [(r[0], r[1]) for r in execute(
-        f"SELECT DISTINCT center, region FROM {TABLE_RD26} "
+        f"SELECT DISTINCT center, region FROM {TABLE_CURRENT} "
         "WHERE center IS NOT NULL AND region IS NOT NULL ORDER BY center")]
 
 
 def _distinct_regions() -> list[str]:
-    if not table_exists(TABLE_RD26):
+    if not table_exists(TABLE_CURRENT):
         return []
     return [r[0] for r in execute(
-        f"SELECT DISTINCT region FROM {TABLE_RD26} WHERE region IS NOT NULL ORDER BY region")]
+        f"SELECT DISTINCT region FROM {TABLE_CURRENT} WHERE region IS NOT NULL ORDER BY region")]
 
 
 def city_of(center: str) -> str:

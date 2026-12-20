@@ -19,7 +19,8 @@ from dataclasses import dataclass, field
 from ..core import appdb
 from ..core.config import settings
 from . import availability, tabular
-from .schema import ANALYTICS_TABLES, TABLE_RD26
+from ..core import database
+from .schema import ANALYTICS_TABLES, OBSOLETE_TABLES, TABLE_CURRENT
 from .sources import SourceError, get_source
 
 log = logging.getLogger(__name__)
@@ -47,7 +48,7 @@ class RefreshResult:
 def refresh(source_name: str | None = None) -> RefreshResult:
     """Load every available table from the configured source.
 
-    Raises if the source cannot be built, or if the primary rd26 table fails. A
+    Raises if the source cannot be built, or if the primary current_year table fails. A
     secondary table that is absent or malformed is recorded and skipped so the rest
     of the app keeps working, with those metrics reporting themselves unavailable.
     """
@@ -66,16 +67,20 @@ def refresh(source_name: str | None = None) -> RefreshResult:
             try:
                 result.counts[table] = tabular.load_table(table, read.header, read.windows)
             except Exception as e:  # noqa: BLE001 - one bad tab must not lose the others
-                if table == TABLE_RD26:
+                if table == TABLE_CURRENT:
                     raise
                 result.failed[table] = str(e)
                 log.error("%s: load failed: %s", table, e)
     finally:
         source.close()
 
-    if TABLE_RD26 not in result.counts and not availability.is_available(TABLE_RD26):
+    # Tables from an earlier layout would otherwise stay queryable through the explorer.
+    for stale in OBSOLETE_TABLES:
+        database.write(f'DROP TABLE IF EXISTS "{stale}"')
+
+    if TABLE_CURRENT not in result.counts and not availability.is_available(TABLE_CURRENT):
         raise SourceError(
-            f"Source {source.name!r} produced no {TABLE_RD26} data, which every metric "
+            f"Source {source.name!r} produced no {TABLE_CURRENT} data, which every metric "
             "depends on. Check DATA_SOURCE and the tab names.")
     return result
 

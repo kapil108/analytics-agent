@@ -58,13 +58,21 @@ class Settings(BaseSettings):
     data_source: Literal["gsheets", "excel", "sample"] = "sample"
     excel_file_path: str = "../TRY.xlsx"
 
+    # The academic year being reported, e.g. 2027 for AY27. Year-stamped headers
+    # (`ay27_enrollment_status`) and every label follow it; a new session is this one
+    # setting plus the two tab names below.
+    academic_year: int = 2027
+
     # Google Sheets
     gsheet_id: str = ""
     google_application_credentials: str = ""
-    tab_rd26: str = "RD26_DUMP"
-    tab_rd25: str = "RD25_DUMP"
-    tab_finance: str = "Finance Dump"
-    tab_targets: str = "Targets"
+    # Tab names in the workbook. Same names whether read from Sheets or an .xlsx export.
+    tab_current: str = "AY27"
+    tab_last: str = "AY26"
+    tab_targets: str = "Summary"
+    tab_monthly_targets: str = "BH INPUT"
+    tab_walkins: str = "walkins"
+    tab_reregistration: str = "Reregistration"
     # The API caps a single response near 10MB; 5000 rows x 21 columns stays well under.
     sheets_batch_rows: int = 5000
     sheets_max_retries: int = 3

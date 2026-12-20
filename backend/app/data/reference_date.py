@@ -1,6 +1,6 @@
 """Data-anchored reference date.
 
-reference_date = MAX(joining_date) in rd26. The workbook's "Updated On" cell is
+reference_date = MAX(joining_date) in current_year. The workbook's "Updated On" cell is
 MAX(RD26_DUMP!H:H)+1, and its TODAY() therefore stands for the day after the last
 recorded admission. Deriving every period from the data instead of the server clock
 keeps answers identical to the delivered dump no matter when the refresh ran.
@@ -10,14 +10,14 @@ from __future__ import annotations
 import datetime as dt
 
 from ..core.database import scalar, table_exists
-from .schema import TABLE_RD26
+from .schema import TABLE_CURRENT
 
 
 def reference_date() -> dt.date:
-    """Latest joining_date in rd26, falling back to today when nothing is loaded."""
-    if not table_exists(TABLE_RD26):
+    """Latest joining_date in current_year, falling back to today when nothing is loaded."""
+    if not table_exists(TABLE_CURRENT):
         return dt.date.today()
-    value = scalar(f"SELECT MAX(joining_date) FROM {TABLE_RD26}")
+    value = scalar(f"SELECT MAX(joining_date) FROM {TABLE_CURRENT}")
     if value is None:
         return dt.date.today()
     if isinstance(value, dt.datetime):

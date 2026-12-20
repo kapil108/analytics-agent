@@ -66,21 +66,27 @@ reimplementing.
 
 - One `SELECT` (or `WITH ... SELECT`). No DDL, no DML, no multiple statements — they
   are refused by the engine, not just by a check.
-- `student_name` and `regno` are personal data and cannot be selected, filtered on, or
-  aliased around. Aggregate or group by center, class, date or status instead.
+- Tables: `current_year` (this academic year's dump), `last_year` (last year's dump),
+  `targets` (Summary tab targets per center), `monthly_targets` (BH INPUT), `walkins`
+  (enquiries) and `reregistration`.
+- `student_name`, `regno`, `school_name`, `pin_code`, `name` and `phone_no` are personal
+  data and cannot be selected, filtered on, or aliased around. Aggregate or group by
+  center, class, stream, date or status instead.
 - Alias every computed column to a short readable name; those aliases become the table
   headers and chart labels the user sees.
 - Order results so they read naturally: by date for a trend, by value descending for a
   comparison.
 - Types are already correct in the database: `joining_date` is a DATE,
-  `free_admission` is a BOOLEAN, and the fee and ARPU columns are numeric. Do not cast
+  `free_admission` is a BOOLEAN, and the fee, discount (`pct_discount`) and ARPU columns
+  are numeric. `ep_status` is the payment mode and `constypename` the concession type. Do not cast
   or parse them.
 - Row output is capped. If the cap is hit, say so rather than implying the list is
   complete.
 
 ## When you replicate a business rule
 
-If your query needs the notion of a confirmed admission, it is
-`fees_paid > 3498 AND free_admission = FALSE AND status = 'Active'`. State in your
+If your query needs the notion of a registration, it is
+`free_admission = FALSE AND enrollment_status NOT ILIKE '%less%'`; an admission is
+`free_admission = FALSE AND enrollment_status = 'Admission'`. State in your
 answer that the figure came from a custom query rather than a standard metric, so the
 user knows it has not been reconciled against the tracker.

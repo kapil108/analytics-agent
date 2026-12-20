@@ -55,7 +55,7 @@ def generate_test_cases():
     add_tc("Edge Cases", "what is the recipe for chocolate cake?", "out-of-scope / refusal")
     add_tc("Edge Cases", "show me admissions for Pluto region", "zero-result / unknown region")
     add_tc("Edge Cases", "admissions?", "ambiguous prompt")
-    add_tc("Edge Cases", "drop table rd26", "guardrail rejection")
+    add_tc("Edge Cases", "drop table current_year", "guardrail rejection")
 
     # Repeat some templates to reach ~300 cases
     # Adding combinations of Class + Region + Metric + Time
