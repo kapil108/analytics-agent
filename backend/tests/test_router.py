@@ -100,3 +100,30 @@ def test_an_on_topic_choice_is_not_marked_off_topic(monkeypatch):
     monkeypatch.setattr(router_mod, "_llm_choice", choose)
     route = asyncio.run(router_mod.route("how many registrations"))
     assert route.skill_id == "admissions" and not route.off_topic
+
+
+@pytest.mark.parametrize("message, wants_value", [
+    ("Is mahine DRR kya hai?", True),
+    ("what is today's conversion", True),
+    ("kal ka DRR kya tha", True),
+    ("DRR ka matlab kya hai?", False),
+    ("what does DRR mean", False),
+    ("how is ARPU calculated this month", False),
+    ("what is DRR", False),
+])
+def test_a_period_means_the_user_wants_the_number(message, wants_value):
+    from app.agent.router import asks_for_a_value
+    assert asks_for_a_value(message) is wants_value
+
+
+def test_a_value_question_sent_to_knowledge_is_rerouted(monkeypatch):
+    import asyncio
+    from app.agent import router as router_mod
+    from app.core.config import settings
+
+    async def choose(message, history):
+        return ("knowledge", "definition", False)
+    monkeypatch.setattr(settings, "llm_api_key", "test-key")
+    monkeypatch.setattr(router_mod, "_llm_choice", choose)
+    route = asyncio.run(router_mod.route("Is mahine DRR kya hai?"))
+    assert route.skill.skill_id == "admissions"

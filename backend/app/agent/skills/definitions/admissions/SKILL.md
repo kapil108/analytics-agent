@@ -155,10 +155,15 @@ perform yourself.
 
 `classes` narrows to any of the nine classes on the registration, admission, monthly,
 daily and trend tools. A class-filtered count has no target to compare against, and the
-tool returns none.
+tool returns none. A grade or stream on its own is accepted: `classes="12th"` covers 12th
+JEE and 12th NEET, `classes="NEET"` every NEET class. For "how many 12th registrations",
+call `get_fresh_registrations` with `classes="12th"` and report the one total it returns;
+never pick a single row out of the class-wise breakdown for a question about the grade.
 
 `months_back` selects the month: 0 for the reference month, 1 for last month. Only the
-current month has a target.
+current month has a target. There is no target for a future month: for "next month's
+target" say it is not set yet (BH INPUT holds only the current month's), then give this
+month's target and progress, naming the month.
 
 ## Comparing two or more scopes
 

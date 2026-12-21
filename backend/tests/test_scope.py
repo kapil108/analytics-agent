@@ -250,3 +250,36 @@ def test_drr_is_never_negative_past_the_target(monkeypatch):
     monkeypatch.setattr(admissions, "target_lookup", lambda column, scope: 1.0)
     result = admissions.monthly_registrations()
     assert result.values["daily_run_rate"] is None or result.values["daily_run_rate"] >= 0
+
+
+def test_a_center_with_only_a_target_is_still_recognised(monkeypatch):
+    """Pondicherry has a Summary target before its first registration."""
+    from app.data import registry
+    monkeypatch.setattr(registry, "target_only_centers",
+                        lambda: [("Pondicherry Vidyapeeth", "South")])
+    resolution = registry.resolve("pondicherry")
+    assert resolution.kind == "center" and resolution.value == "Pondicherry Vidyapeeth"
+
+
+def test_hand_typed_center_names_load_in_canonical_spelling():
+    from app.data import tabular
+    sql = tabular._center_expr()
+    assert "'pondicherry vidyapeeth' THEN 'Pondicherry Vidyapeeth'" in sql
+
+
+@pytest.mark.parametrize("requested, expected", [
+    ("12th", ["12th JEE", "12th NEET"]),
+    ("12", ["12th JEE", "12th NEET"]),
+    ("class 12 JEE", ["12th JEE"]),
+    ("12th JEE", ["12th JEE"]),
+    ("NEET", ["11th NEET", "12th NEET", "Dropper NEET"]),
+    ("8", ["8th"]),
+])
+def test_a_grade_or_stream_word_selects_its_classes(requested, expected):
+    from app.analytics.filters import resolve_classes
+    assert [label for label, _ in resolve_classes(requested).tokens] == expected
+
+
+def test_an_unknown_class_still_asks():
+    from app.analytics.filters import resolve_classes
+    assert resolve_classes("class").clarification

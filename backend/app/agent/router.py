@@ -125,7 +125,35 @@ async def route(message: str, history: list[dict] | None = None) -> Route:
     if skill.skill_id != skill_id:
         log.info("Router chose unknown skill %r; using keyword routing", skill_id)
         return fallback
+    if (skill.skill_id == FALLBACK_SKILL_ID and fallback.skill.skill_id != FALLBACK_SKILL_ID
+            and asks_for_a_value(message)):
+        # "Is mahine DRR kya hai" reads like a definition to the model, but the period
+        # says the user wants this month's number. A definition there is a non-answer.
+        return Route(skill=fallback.skill, method="keyword",
+                     reason=f"asks for a value ({fallback.reason})")
     return Route(skill=skill, reason=reason or "selected by router", method="llm")
+
+
+# A period or place in the question means the user wants the figure, not the meaning.
+_VALUE_MARKERS = re.compile(
+    r"\b(is|iss|this|current|pichle|pichhle|last|agle|next) (mahine|month|week|hafte|"
+    r"saal|year)\b|\b(aaj|today|kal|yesterday|abhi|now|so far|ytd|mtd|till date|"
+    r"ab tak)\b", re.IGNORECASE)
+_DEFINITION_MARKERS = re.compile(
+    r"\b(matlab|meaning|means?|define|definition|formula|calculated|calculate|"
+    r"explain|samjhao|samjha)\b", re.IGNORECASE)
+
+
+def asks_for_a_value(message: str) -> bool:
+    """True when a "what is X" question names a period or a place, so wants a number."""
+    if _DEFINITION_MARKERS.search(message):
+        return False
+    if _VALUE_MARKERS.search(message):
+        return True
+    from ..data import registry
+    text = message.lower()
+    places = [*registry.all_regions(), *registry.all_cities()]
+    return any(re.search(rf"\b{re.escape(p.lower())}\b", text) for p in places if p)
 
 
 async def _llm_choice(message: str,

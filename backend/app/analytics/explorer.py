@@ -189,10 +189,16 @@ def list_locations() -> ToolResult:
     if not centers:
         return ToolResult.unavailable("list_locations", "no admissions data is loaded")
     rows = [[c, registry.region_of(c) or ""] for c in centers]
+    pending = registry.target_only_centers()
+    rows += [[c, f"{r} (target set, no registrations yet)"] for c, r in pending]
+    summary = (f"{len(centers)} centers across {len(registry.all_regions())} regions: "
+               f"{', '.join(registry.all_regions())}.")
+    if pending:
+        summary += (f" Also {', '.join(c for c, _ in pending)}, which has a target but "
+                    "no registrations yet.")
     return ToolResult(
         metric="list_locations",
-        summary=(f"{len(centers)} centers across {len(registry.all_regions())} regions: "
-                 f"{', '.join(registry.all_regions())}."),
+        summary=summary,
         values={"centers": len(centers), "regions": registry.all_regions()},
         columns=["Center", "Region"],
         rows=rows,

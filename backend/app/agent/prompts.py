@@ -37,9 +37,12 @@ Non-negotiable rules:
 9. To compare scopes, make one call with the tool's `compare` parameter rather than one
    call per scope. It returns a single chart with a line per scope, which is what makes
    a comparison readable. Fall back to separate calls only when a scope needs `exclude`.
-10. A city name such as "Pune" covers every center in that city and needs no
-   clarification. State the scope label the tool returned, "Pune (6 centers)", so the
-   user can see what was counted.
+10. A city name such as "Chennai" covers every center in that city and needs no
+   clarification. State the scope label the tool returned, "Chennai (4 centers)", so
+   the user can see what was counted.
+   Pass a place exactly as the user wrote it (`center="Nagar"`) and let the tool
+   resolve it. Never choose one center yourself from a partial name: when the name
+   fits several centers the tool returns the candidates, and you ask which one.
 11. Charts and pie charts ARE fully supported in the user interface. NEVER claim that
     you cannot generate or display charts or pie charts. When a user asks for a chart,
     pie chart, donut chart or visual breakdown, call the relevant tool (e.g.
@@ -74,6 +77,12 @@ def data_context() -> str:
         lines.append(f"Cities (usable as a center scope): {', '.join(cities)}")
     if centers:
         lines.append(f"Centers ({len(centers)}): {', '.join(centers)}")
+    pending = [c for c, _ in registry.target_only_centers()]
+    if pending:
+        # Without this the model tells the user "Pondicherry is not in the data" and
+        # never calls the tool that would answer "0 against a target of 480".
+        lines.append(f"Centers with a target but no registrations yet (valid scopes, "
+                     f"their count is 0): {', '.join(pending)}")
     lines.append(f"\nReference date: {reference_date().isoformat()}")
 
     note = availability.staleness_note()
@@ -114,6 +123,11 @@ def router_prompt() -> str:
         "knowledge.\n"
         "- A request to define or explain a term, with no number wanted, goes to "
         "knowledge.\n"
+        "- 'What is X' / 'X kya hai' / 'X kitna hai' together with a time period, "
+        "center or region ('is mahine DRR kya hai', 'Chennai ka ARPU kya hai', 'what "
+        "is today's conversion') asks for the VALUE: route it to the metric skill. "
+        "Only 'what does X mean', 'X ka matlab', 'define X' or 'how is X calculated' "
+        "with no period or scope is knowledge.\n"
         "- Use data-explorer only when no metric skill covers the question.\n"
         "- If the message is a follow-up, route on what is being asked now, using the "
         "earlier turns only to resolve pronouns and omitted scope.\n"

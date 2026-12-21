@@ -105,6 +105,18 @@ def _region_expr() -> str:
             f"ELSE {_sql_literal(UNMAPPED_REGION)} END")
 
 
+def _center_expr() -> str:
+    """SQL giving a center its canonical spelling, so every table joins on one name.
+
+    The target dashboards are hand-typed ("pondicherry Vidyapeeth"); a case-sensitive
+    `center = ?` then missed them. Unknown names are kept as typed, trimmed.
+    """
+    whens = " ".join(
+        f"WHEN {_sql_literal(center.lower())} THEN {_sql_literal(center)}"
+        for centers in REGIONS_CENTERS.values() for center in centers)
+    return f'CASE lower(trim("center")) {whens} ELSE trim("center") END'
+
+
 def _until_blank(windows: Iterable[RowWindow], index: int) -> Iterable[RowWindow]:
     """Stop at the first row whose key cell is blank or a TOTAL line.
 
@@ -233,7 +245,9 @@ def load_table(table: str, header: Sequence[object], windows: Iterable[RowWindow
             f'INSERT INTO "{raw}" SELECT * FROM read_csv({_sql_literal(csv_path)}, '
             "all_varchar=true, header=true, delim=',', quote='\"', escape='\"')")
 
-        select = ", ".join(f'{_cast_expr(table, c)} AS "{c}"' for c in columns)
+        select = ", ".join(
+            f'{_center_expr() if c == "center" else _cast_expr(table, c)} AS "{c}"'
+            for c in columns)
         target_month = _target_month(table, header, names)
         if target_month:
             select += f', {_sql_literal(target_month)} AS "target_month"'

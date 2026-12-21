@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..core.database import execute, table_exists
-from .schema import TABLE_CURRENT
+from .schema import TABLE_CURRENT, TABLE_TARGETS
 
 
 @dataclass
@@ -34,6 +34,17 @@ def _distinct_centers() -> list[tuple[str, str]]:
     return [(r[0], r[1]) for r in execute(
         f"SELECT DISTINCT center, region FROM {TABLE_CURRENT} "
         "WHERE center IS NOT NULL AND region IS NOT NULL ORDER BY center")]
+
+
+def target_only_centers() -> list[tuple[str, str]]:
+    """Centers with a Summary target but no rows yet (Pondicherry, at first)."""
+    if not table_exists(TABLE_TARGETS):
+        return []
+    known = {c for c, _ in _distinct_centers()}
+    return [(r[0], r[1]) for r in execute(
+        f"SELECT DISTINCT center, region FROM {TABLE_TARGETS} "
+        "WHERE center IS NOT NULL AND region IS NOT NULL ORDER BY center")
+        if r[0] not in known]
 
 
 def _distinct_regions() -> list[str]:
@@ -96,11 +107,18 @@ def resolve(term: str | None) -> Resolution:
     if len(region_matches) > 1:
         return Resolution(kind="ambiguous", candidates=region_matches)
 
+    # Last, before giving up: a center that has a target but no registrations yet.
+    # Answering "0 against a target of 120" beats "I do not recognise Pondicherry".
+    pending = [(c, r) for c, r in target_only_centers() if needle in c.lower()]
+    if len(pending) == 1:
+        return Resolution(kind="center", value=pending[0][0], region=pending[0][1])
+
     return Resolution(kind="none", candidates=[c for c, _ in centers][:10])
 
 
 def all_centers() -> list[str]:
     return [c for c, _ in _distinct_centers()]
+
 
 
 def all_regions() -> list[str]:

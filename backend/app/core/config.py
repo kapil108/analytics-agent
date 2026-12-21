@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     app_env: str = "development"
     api_host: str = "0.0.0.0"
     api_port: int = 8500
+    # Restart on code changes. Development only: on Windows the reloader has been seen
+    # to hang mid-restart and leave the old code serving, so it is off unless asked.
+    api_reload: bool = False
     cors_origins: str = "http://localhost:5173"
 
     # Logging

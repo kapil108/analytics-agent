@@ -1,4 +1,4 @@
-"""Dev runner: `python run.py` starts the API with reload."""
+"""Runner: `python run.py` starts the API. Set API_RELOAD=true to restart on edits."""
 from __future__ import annotations
 
 import uvicorn
@@ -12,7 +12,7 @@ if __name__ == "__main__":
         "app.main:app",
         host=settings.api_host,
         port=settings.api_port,
-        reload=True,
+        reload=settings.api_reload,
         # Ours is already installed; uvicorn's default config would replace the
         # formatter and drop the request id from every line.
         log_config=None,

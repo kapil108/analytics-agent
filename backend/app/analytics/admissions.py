@@ -383,7 +383,7 @@ def monthly_trend(center: str | None = None, region: str | None = None,
     label = _scope_label(scope, selected)
     return ToolResult(
         metric=metric,
-        summary=(f"{fmt_int(total)} registrations across {len(starts)} months for "
+        summary=(f"{fmt_int(total)} registrations across {len(starts)} month{'s' if len(starts) != 1 else ''} for "
                  f"{label}, ending {starts[-1].strftime('%B %Y')}."),
         values={"value": total, "months": len(starts), "scope": label},
         columns=["Month", "Registrations"],
@@ -426,7 +426,7 @@ def conversion_trend(center: str | None = None, region: str | None = None,
         metric=metric,
         summary=(f"{fmt_int(total_a)} of {fmt_int(total_r)} registrations for {label} "
                  f"have converted to admission ({fmt_pct(pct(total_a, total_r))}) "
-                 f"across {len(starts)} months."),
+                 f"across {len(starts)} month{'s' if len(starts) != 1 else ''}."),
         values={"value": pct(total_a, total_r), "registrations": total_r,
                 "admissions": total_a, "scope": label},
         columns=["Month", "Registrations", "Admissions", "Not yet admitted",

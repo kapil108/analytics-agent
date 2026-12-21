@@ -191,8 +191,7 @@ def _target_only_centers(seen: set[str], region: str | None) -> list[tuple]:
     for center, reg_t, adm_t, ret_t in execute(sql, params):
         if center.lower() in known or (reg_t is None and adm_t is None and ret_t is None):
             continue
-        # The Summary tab spells it "pondicherry"; show the canonical capitalisation.
-        out.append((center[:1].upper() + center[1:], reg_t, adm_t, ret_t))
+        out.append((center, reg_t, adm_t, ret_t))
     return out
 
 

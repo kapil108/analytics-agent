@@ -69,7 +69,7 @@ Start the server:
 
 ```bash
 python run.py
-# serves on http://localhost:8500 (auto-reload enabled)
+# serves on http://localhost:8500 (set API_RELOAD=true in .env to restart on code changes)
 ```
 
 On first startup it:

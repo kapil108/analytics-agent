@@ -270,6 +270,16 @@ class ClassFilter:
         return ", ".join(self.labels)
 
 
+def _class_words(text: str) -> set[str]:
+    """Words of a class request, as the labels spell them: "class 12" -> {"12th"}."""
+    words = set()
+    for word in text.lower().replace("-", " ").split():
+        if word in {"class", "std", "standard", "grade", "ki", "ka", "ke"}:
+            continue
+        words.add(f"{word}th" if word.isdigit() else word)
+    return words
+
+
 def resolve_classes(classes: list[str] | str | None) -> ClassFilter:
     """Turn requested class names into one OR-ed ILIKE predicate.
 
@@ -284,7 +294,12 @@ def resolve_classes(classes: list[str] | str | None) -> ClassFilter:
         return ClassFilter(tokens=list(CLASSWISE_TOKENS))
 
     wanted = {c.strip().lower() for c in classes if c and c.strip()}
-    tokens = [t for t in CLASSWISE_TOKENS if t[0].lower() in wanted]
+    # "12th" means every 12th course (JEE and NEET), and "NEET" every NEET class:
+    # an exact label wins, otherwise a requested word matches each label containing it.
+    tokens = [t for t in CLASSWISE_TOKENS if t[0].lower() in wanted] or [
+        t for t in CLASSWISE_TOKENS
+        if any(_class_words(w) and _class_words(w) <= set(t[0].lower().split())
+               for w in wanted)]
     if not tokens:
         valid = ", ".join(label for label, _ in CLASSWISE_TOKENS)
         return ClassFilter(clarification=(
